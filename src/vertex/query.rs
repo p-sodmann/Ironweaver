@@ -1,12 +1,12 @@
 // vertex/query.rs
 //
-// `Vertex.match` (pattern matching) and `Node.paths` (variable-length
-// paths): Python options -> core `Pattern` / `expand_paths`, results ->
-// `Node` / `Edge` / `Path` handles. Matching reads attributes through `Expr`
+// `Vertex.match` (pattern matching), `Node.paths` (variable-length paths)
+// and `Node.incident_edges` (one hop): Python options -> core `Pattern` /
+// `expand_paths` / `steps`, results -> `Node` / `Edge` / `Path` handles. Matching reads attributes through `Expr`
 // filters, so it runs with the GIL held and the Vertex borrowed (no Python
 // callbacks are called).
 
-use ironweaver_core::query::{expand_paths, find_matches, Bound as Binding, Hops, Pattern, Uniqueness};
+use ironweaver_core::query::{expand_paths, find_matches, steps, Bound as Binding, Hops, Pattern, Uniqueness};
 use ironweaver_core::{Direction, EdgeIx, Expr, NodeIx};
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
@@ -110,10 +110,7 @@ pub struct PathOptions<'py> {
 pub fn node_paths(py: Python<'_>, vertex: &Py<Vertex>, start: NodeIx, opts: PathOptions<'_>) -> PyResult<Py<PyList>> {
     let direction = Direction::parse(opts.direction).map_err(graph_error)?;
     let uniqueness: Uniqueness = opts.uniqueness.parse().map_err(graph_error)?;
-    let types: Option<Vec<String>> = match &opts.types {
-        Some(t) if !t.is_none() => Some(one_or_many(t)?),
-        _ => None,
-    };
+    let types = opts.types.as_ref().map(one_or_many).transpose()?;
     let filter = match &opts.r#where {
         Some(w) if !w.is_none() => Some(to_expr(w, "where")?),
         _ => None,
@@ -162,4 +159,37 @@ pub fn node_paths(py: Python<'_>, vertex: &Py<Vertex>, start: NodeIx, opts: Path
         out.append(Py::new(py, path)?)?;
     }
     Ok(out.unbind())
+}
+
+/// `Node.incident_edges(types=None, *, direction=None)`: the edges at `ix`,
+/// filtered by type before any `Edge` handle is made.
+pub fn incident_edges(
+    py: Python<'_>,
+    vertex: &Py<Vertex>,
+    ix: NodeIx,
+    types: Option<&Bound<'_, PyAny>>,
+    direction: Option<&str>,
+) -> PyResult<Vec<Py<Edge>>> {
+    let direction = Direction::parse(direction).map_err(graph_error)?;
+    let types = types.map(one_or_many).transpose()?;
+    let mut found: Vec<EdgeIx> = Vec::new();
+    {
+        let v = vertex.try_borrow(py)?;
+        let g = &v.graph;
+        let wanted: Option<Vec<_>> = types.as_ref().map(|t| t.iter().filter_map(|name| g.symbol(name)).collect());
+        // No name in `types` was ever used in this graph (or it is empty)
+        if wanted.as_ref().is_some_and(Vec::is_empty) {
+            return Ok(Vec::new());
+        }
+        for (i, (e, _)) in steps(g, ix, direction).enumerate() {
+            if i % 4096 == 0 {
+                py.check_signals()?;
+            }
+            if wanted.as_ref().is_none_or(|w| g.edge(e).and_then(|x| x.edge_type()).is_some_and(|t| w.contains(&t))) {
+                found.push(e);
+            }
+        }
+    }
+    let _gc = GcPause::new(py);
+    found.into_iter().map(|e| Edge::handle(py, vertex, e)).collect()
 }

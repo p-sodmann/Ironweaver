@@ -239,9 +239,17 @@ node.attr_list_append("tags", "new")
 
 node.edges                   # outgoing edges
 node.inverse_edges           # incoming edges
+node.incident_edges("follows", direction="both")  # edges of given type(s), filtered in Rust
 node.vertex                  # the owning Vertex
 assert v["x"] == node       # handles compare by node
 ```
+
+`node.incident_edges(types=None, *, direction="out")` returns the edges at a
+node, keeping only the given edge type(s) (a str or a list). The filter runs in
+Rust, so on a node with many edges it is much faster than testing `e.type` in
+Python. `types=None` keeps every edge and `types=[]` none; untyped edges are only
+returned without `types`. `direction` is `"out"`, `"in"` or `"both"` (outgoing
+edges first, a self-loop once).
 
 ---
 

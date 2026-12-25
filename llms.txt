@@ -293,6 +293,7 @@ assert [p.ids() for p in paths] == [["ann", "bob"], ["ann", "bob", "acme"], ["an
   - Comma-separated paths share variables.
   - Each edge variable binds a different edge (Cypher); nodes may repeat.
   - Anchor large graphs with a label, `ids` or a condition.
+- `node.incident_edges(types=None, *, direction="out")`: the `Edge`s at a node, filtered by type (str or list) in Rust; faster than testing `e.type` over `node.edges`. `types=None` keeps all, `[]` none; untyped edges only without `types`; "both" lists a self-loop once.
 - `node.paths(min_hops=1, max_hops=None, *, direction="out", types=None, where=None, uniqueness="trail", limit=None)`: `Path` objects with `.nodes`, `.edges`, `.ids()`, and `len()` = the number of edges.
   - `uniqueness`: "trail" (no edge twice), "path" (no node twice) or "walk" (needs max_hops).
 - Details: docs/patterns.md.

@@ -370,6 +370,29 @@ class Node:
         the edges followed; *limit* caps the number of paths.
         """
         ...
+    def incident_edges(
+        self,
+        types: str | list[str] | None = ...,
+        *,
+        direction: Literal["out", "in", "both"] | None = ...,
+    ) -> list[Edge]:
+        """The edges at this node (a new list), filtered by type in Rust, so
+        only matching edges become :class:`Edge` objects.
+
+        Parameters
+        ----------
+        types:
+            Edge type(s) to keep. None (default) keeps every edge, an empty
+            list none. Untyped edges are only returned without *types*.
+        direction:
+            "out" (default), "in" or "both" (outgoing edges first; a
+            self-loop is listed once).
+
+        Example::
+
+            citations = node.incident_edges(types=["found_in"], direction="in")
+        """
+        ...
     def _degree(self, incoming: bool = False) -> int: ...
     def _has_neighbor(self, id: str, incoming: bool = False) -> bool: ...
     def _neighbor_ids(self) -> set[str]: ...

@@ -193,6 +193,18 @@ python benchmarks/compare_nodeview_adjacency.py
 ```
 
 
+## Incident edges by type
+
+`compare_incident_edges.py` compares `Node.incident_edges` with filtering
+`node.edges` / `node.inverse_edges` in Python, on a hub node with 10, 1,000 and
+100,000 edges each way of which ten match. It checks results, alternates
+measurement order and reports median times as JSON.
+
+```bash
+python benchmarks/compare_incident_edges.py
+```
+
+
 ## Tiny graph binary bytes
 
 `compare_binary_bytes.py` measures binary bytes encoding/decoding and atomic file

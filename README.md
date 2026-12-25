@@ -486,6 +486,7 @@ graph.find(name, value) -> list[Node]; graph.find_range(name, low=None, high=Non
 graph.filter((attr("age") > 30) & label("Person")); graph.project(edge_filter=edge_type("knows"))
 rows = graph.match("(a:Person)-[k:knows*1..2]->(b)", where=None, ids=None, limit=None)
 # -> [{"a": Node, "k": [Edge, ...], "b": Node}, ...]; Cypher-like patterns (docs/patterns.md)
+edges = node.incident_edges(types=None, *, direction="out") -> list[Edge]   # by edge type, filtered in Rust
 paths = node.paths(min_hops=1, max_hops=None, *, direction="out", types=None, where=None,
                    uniqueness="trail", limit=None) -> list[Path]   # path.nodes, path.edges
 expanded = graph.expand(source: Vertex, depth: int = 1, direction: str = "out") -> Vertex

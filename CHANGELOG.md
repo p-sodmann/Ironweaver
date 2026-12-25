@@ -48,6 +48,8 @@ a query layer and database foundations.
 
 ### Added
 
+- `Node.incident_edges(types=None, *, direction="out")` returns the edges at a
+  node, filtered by type in Rust before any `Edge` object is created.
 - **`to_lgf` / `to_lgf_file`** write a graph as LGF text, the inverse of
   `parse_lgf`. `order` and `banners` control node order and comment headers;
   values LGF cannot represent (multi-line strings, list items containing `]`,
