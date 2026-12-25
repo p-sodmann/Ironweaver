@@ -47,8 +47,13 @@ impl Edge {
 
     /// The edge's `attr` dict (created if missing); see `Node::attr_dict`.
     fn attr_dict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
-        if let Some(d) = self.read(py, |e| e.data.attr.unique_now(py).map(|d| d.clone_ref(py)))? {
-            return Ok(d);
+        {
+            let v = self.vertex.try_borrow(py)?;
+            let edge = v.graph.edge(self.ix).ok_or_else(stale)?;
+            if let Some(d) = edge.data.attr.unique_now(py) {
+                v.note_attr_edit();
+                return Ok(d.clone_ref(py));
+            }
         }
         self.write(py, |e| e.data.attr.unique(py).map(|d| d.clone_ref(py)))?
     }

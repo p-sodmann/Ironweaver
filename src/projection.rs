@@ -18,7 +18,9 @@ use pyo3::buffer::{Element, PyBuffer};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString};
+use pyo3::{PyTraverseError, PyVisit};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 mod indices;
 pub(crate) mod results;
@@ -34,16 +36,16 @@ use crate::{Edge, Node, Vertex};
 /// A node or edge filter: attribute equality (a dict), an `Expr`
 /// (evaluated in Rust) or a callable taking the `Node` / `Edge` (Python's
 /// `project` wrapper passes views).
-pub(crate) enum Filter<'py> {
+pub(crate) enum Filter {
     All,
-    Attributes(Vec<(Bound<'py, PyString>, Bound<'py, PyAny>)>),
+    Attributes(Vec<(Py<PyString>, Py<PyAny>)>),
     Expr(ironweaver_core::Expr),
-    Callable(Bound<'py, PyAny>),
+    Callable(Py<PyAny>),
 }
 
-impl<'py> Filter<'py> {
+impl Filter {
     /// `None`, a dict (attribute equality), an `Expr` or a callable.
-    pub(crate) fn parse(py: Python<'py>, spec: Option<&Bound<'py, PyAny>>, what: &str) -> PyResult<Self> {
+    pub(crate) fn parse(py: Python<'_>, spec: Option<&Bound<'_, PyAny>>, what: &str) -> PyResult<Self> {
         match spec {
             None => Ok(Self::All),
             Some(s) if s.is_none() => Ok(Self::All),
@@ -52,13 +54,13 @@ impl<'py> Filter<'py> {
                     let mut wanted = Vec::new();
                     for (k, v) in d.iter() {
                         let key: String = k.extract()?;
-                        wanted.push((PyString::intern(py, &key), v));
+                        wanted.push((PyString::intern(py, &key).unbind(), v.unbind()));
                     }
                     Ok(Self::Attributes(wanted))
                 } else if let Ok(e) = s.cast::<PyExpr>() {
                     Ok(Self::Expr(e.get().inner.clone()))
                 } else if s.is_callable() {
-                    Ok(Self::Callable(s.clone()))
+                    Ok(Self::Callable(s.clone().unbind()))
                 } else {
                     Err(pyo3::exceptions::PyTypeError::new_err(format!(
                         "{} must be a dict of attribute values, an Expr or a callable",
@@ -72,18 +74,38 @@ impl<'py> Filter<'py> {
     fn needs_handle(&self) -> bool {
         matches!(self, Self::Callable(_))
     }
+
+    fn clone_ref(&self, py: Python<'_>) -> Self {
+        match self {
+            Self::All => Self::All,
+            Self::Attributes(wanted) => {
+                Self::Attributes(wanted.iter().map(|(k, v)| (k.clone_ref(py), v.clone_ref(py))).collect())
+            }
+            Self::Expr(e) => Self::Expr(e.clone()),
+            Self::Callable(f) => Self::Callable(f.clone_ref(py)),
+        }
+    }
+
+    fn traverse(&self, visit: &PyVisit<'_>) -> Result<(), PyTraverseError> {
+        match self {
+            Self::All | Self::Expr(_) => Ok(()),
+            Self::Attributes(wanted) => wanted.iter().try_for_each(|(_, v)| visit.call(v)),
+            Self::Callable(f) => visit.call(f),
+        }
+    }
 }
 
 /// Whether every wanted attribute equals the value in `attrs`; the key
 /// `reserved` ("labels" / "type") is answered by `field` instead.
 fn attrs_match<'py>(
     py: Python<'py>,
-    wanted: &[(Bound<'py, PyString>, Bound<'py, PyAny>)],
+    wanted: &[(Py<PyString>, Py<PyAny>)],
     attrs: &PyAttrs,
     reserved: &str,
     field: impl Fn() -> PyResult<Option<Bound<'py, PyAny>>>,
 ) -> PyResult<bool> {
     for (key, expected) in wanted {
+        let key = key.bind(py);
         let value = if key.to_str()? == reserved {
             field()?
         } else {
@@ -93,7 +115,7 @@ fn attrs_match<'py>(
             }
         };
         match value {
-            Some(value) if value.eq(expected)? => {}
+            Some(value) if value.eq(expected.bind(py))? => {}
             _ => return Ok(false),
         }
     }
@@ -101,14 +123,37 @@ fn attrs_match<'py>(
 }
 
 /// Everything `Vertex.project` takes besides the vertex.
-pub(crate) struct Spec<'py> {
+pub(crate) struct Spec {
     pub direction: Direction,
     pub cost: EdgeCost,
-    pub nodes: Option<Vec<String>>,
-    pub node_filter: Filter<'py>,
-    pub edge_filter: Filter<'py>,
+    pub nodes: Option<Arc<[String]>>,
+    pub node_filter: Filter,
+    pub edge_filter: Filter,
     /// Node coordinates to compile in (for A*).
     pub coords: Option<Coords>,
+}
+
+impl Spec {
+    /// A copy with its own references to the Python objects (sharing one
+    /// `Spec` would let the garbage collector count them twice).
+    fn clone_ref(&self, py: Python<'_>) -> Self {
+        Spec {
+            direction: self.direction,
+            cost: self.cost.clone(),
+            nodes: self.nodes.clone(),
+            node_filter: self.node_filter.clone_ref(py),
+            edge_filter: self.edge_filter.clone_ref(py),
+            coords: self.coords.clone(),
+        }
+    }
+}
+
+/// Where a projection came from: the Vertex (by its token, which keeps
+/// neither it nor its graph alive), its revision then, and the options.
+pub(crate) struct Source {
+    identity: Arc<()>,
+    revision: u64,
+    spec: Spec,
 }
 
 /// The weight options of `project`: unweighted unless `weight` or
@@ -127,7 +172,7 @@ pub(crate) fn collect(
     py: Python<'_>,
     vertex: &Vertex,
     handle: Option<&Py<Vertex>>,
-    spec: &Spec<'_>,
+    spec: &Spec,
 ) -> PyResult<RawProjection> {
     let keep: Option<HashSet<NodeIx>> = match &spec.nodes {
         None => None,
@@ -167,7 +212,7 @@ pub(crate) fn collect(
                 Filter::Expr(x) => Ok(x.matches_node(&vertex.graph, ix)?),
                 Filter::Callable(f) => {
                     let h = handle.expect("callable filters have a Vertex handle");
-                    Ok(f.call1((Node::handle(py, h, ix)?,))?.is_truthy()?)
+                    Ok(f.bind(py).call1((Node::handle(py, h, ix)?,))?.is_truthy()?)
                 }
             }
         },
@@ -179,7 +224,7 @@ pub(crate) fn collect(
             Filter::Expr(x) => Ok(x.matches_edge(&vertex.graph, e)?),
             Filter::Callable(f) => {
                 let h = handle.expect("callable filters have a Vertex handle");
-                Ok(f.call1((Edge::handle(py, h, e)?,))?.is_truthy()?)
+                Ok(f.bind(py).call1((Edge::handle(py, h, e)?,))?.is_truthy()?)
             }
         },
     )?;
@@ -278,11 +323,28 @@ fn coord_array(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<(usize, Vec<f
 #[pyclass(module = "ironweaver")]
 pub struct Projection {
     pub(crate) inner: ironweaver_core::Projection,
-    /// Unique source token; keeps no reference to the Vertex or its graph.
-    pub(crate) vertex: Option<std::sync::Arc<()>>,
+    /// None without a Vertex (`from_arrays`).
+    source: Option<Source>,
+    /// `set_weights` changed weights: they may differ from the graph's.
+    reweighted: bool,
 }
 
 impl Projection {
+    /// Project `vertex` as `spec` says (sorting with the GIL released).
+    pub(crate) fn build(vertex: &Bound<'_, Vertex>, spec: Spec) -> PyResult<Self> {
+        let py = vertex.py();
+        let handle = vertex.clone().unbind();
+        let (raw, identity, revision) = {
+            let v = vertex.try_borrow()?;
+            // Read first: if a filter changes attributes, the projection is
+            // out of date right away
+            let (identity, revision) = (v.identity.clone(), v.revision());
+            (collect(py, &v, Some(&handle), &spec)?, identity, revision)
+        };
+        let source = Some(Source { identity, revision, spec });
+        Ok(Projection { inner: py.detach(|| raw.finish()), source, reweighted: false })
+    }
+
     /// Whether a distance-based algorithm uses weights: `weighted`, or the
     /// projection's weights if it has them when `None`.
     fn weights(&self, weighted: Option<bool>) -> bool {
@@ -449,7 +511,7 @@ impl Projection {
                 Ok(raw.finish())
             })
             .map_err(graph_error)?;
-        Ok(Projection { inner, vertex: None })
+        Ok(Projection { inner, source: None, reweighted: false })
     }
 
     /// Change the weights of some edges in place: edge `edges[i]` gets
@@ -470,7 +532,54 @@ impl Projection {
                  change weights between queries",
             )
         })?;
-        this.inner.set_weights(&edges, &weights).map_err(graph_error)
+        this.inner.set_weights(&edges, &weights).map_err(graph_error)?;
+        this.reweighted |= !edges.is_empty();
+        Ok(())
+    }
+
+    /// Whether this projection is what projecting `vertex` with the same
+    /// options would give now: `vertex` is the Vertex it was made from (not
+    /// a copy), nothing in it changed since, and `set_weights` was not used.
+    /// O(1), and conservative: any change to the graph counts, also to parts
+    /// the projection leaves out. Not noticed: lists or dicts changed inside
+    /// an attribute value, and outside state a callable filter reads.
+    fn is_current(&self, vertex: &Bound<'_, Vertex>) -> PyResult<bool> {
+        let Some(source) = &self.source else { return Ok(false) };
+        let v = vertex.try_borrow()?;
+        Ok(!self.reweighted && Arc::ptr_eq(&source.identity, &v.identity) && source.revision == v.revision())
+    }
+
+    /// This projection if it `is_current`, else a new one of `vertex` with
+    /// the same options (weights changed with `set_weights` are read from
+    /// the graph again). This projection never changes.
+    fn refresh(slf: &Bound<'_, Self>, vertex: &Bound<'_, Vertex>) -> PyResult<Py<Self>> {
+        let py = slf.py();
+        let spec = {
+            let this = slf.try_borrow()?;
+            if this.is_current(vertex)? {
+                return Ok(slf.clone().unbind());
+            }
+            let source = this.source.as_ref().ok_or_else(|| {
+                PyValueError::new_err("refresh needs a projection made by Vertex.project, not from_arrays")
+            })?;
+            source.spec.clone_ref(py)
+        };
+        Py::new(py, Self::build(vertex, spec)?)
+    }
+
+    // Garbage-collector support: the saved filters are Python objects.
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        match &self.source {
+            Some(s) => {
+                s.spec.node_filter.traverse(&visit)?;
+                s.spec.edge_filter.traverse(&visit)
+            }
+            None => Ok(()),
+        }
+    }
+
+    fn __clear__(&mut self) {
+        self.source = None;
     }
 
     /// The number of `edge` (an Edge of the Vertex this projection was made
@@ -480,14 +589,13 @@ impl Projection {
     fn edge_index(&self, edge: &Bound<'_, Edge>) -> PyResult<usize> {
         let py = edge.py();
         let edge = edge.get();
-        if self.vertex.is_none() || !self.inner.is_weighted() {
-            return Err(PyValueError::new_err(
+        let source = self.source.as_ref().filter(|_| self.inner.is_weighted()).ok_or_else(|| {
+            PyValueError::new_err(
                 "edge_index needs a weighted projection made by Vertex.project (from_arrays: edges are numbered \
                  in the order given)",
-            ));
-        }
-        if !std::sync::Arc::ptr_eq(self.vertex.as_ref().expect("checked source"), &edge.vertex.try_borrow(py)?.identity)
-        {
+            )
+        })?;
+        if !Arc::ptr_eq(&source.identity, &edge.vertex.try_borrow(py)?.identity) {
             return Err(PyValueError::new_err("edge belongs to another Vertex than the one projected"));
         }
         self.inner.edge_index(edge.ix).ok_or_else(|| PyValueError::new_err("edge is not in the projection"))
@@ -556,9 +664,12 @@ impl Projection {
         Ok(if parse_side(direction)? { self.inner.out_degree(u) } else { self.inner.in_degree(u) })
     }
 
-    /// Approximate memory used by the projection, in bytes.
+    /// Approximate memory used by the projection, in bytes (with the ids
+    /// given as `nodes`, kept for `refresh`; without filter objects).
     fn memory_usage(&self) -> usize {
-        self.inner.memory_usage()
+        let nodes = self.source.as_ref().and_then(|s| s.spec.nodes.as_deref()).unwrap_or_default();
+        let kept: usize = nodes.iter().map(|id| std::mem::size_of::<String>() + id.capacity()).sum();
+        self.inner.memory_usage() + kept
     }
 
     /// Shortest path for each (source_id, target_id) pair, in parallel.

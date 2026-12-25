@@ -310,7 +310,37 @@ Projection methods:
 - `shortest_paths(pairs, method=None, *, max_cost=None, heuristic=None, heuristic_scale=None, stats=False)` and `distances(sources, targets=None, method=None, *, max_cost=None)` work as on `Vertex`. `method=None` picks `"astar"` if `heuristic` or `heuristic_scale` is given, `"dijkstra"` on a weighted projection and `"bfs"` otherwise.
 - `neighbors(id, direction="out")`, `degree(id, direction="out")`: `"out"` or `"in"`, one entry per edge.
 - `ids()`, `node_count()`, `edge_count()`, `len(p)`, `id in p`, `weighted`, `direction`, `coord_dim` (coordinates per node, 0 without), `memory_usage()` (bytes).
+- `is_current(vertex)` and `refresh(vertex)` reuse a projection until the graph changes (see [Reusing a projection](#reusing-a-projection--is_currentvertex-refreshvertex)).
 - `set_weights(edges, weights)` and `edge_index(edge)` change edge weights in place (see [Changing weights](#changing-weights--set_weights)).
+
+#### Reusing a projection — `is_current(vertex)`, `refresh(vertex)`
+
+A projection remembers the options it was made with. `p.refresh(vertex)` returns `p` itself while it still matches the graph and a new projection otherwise, so repeated queries on an unchanged graph don't build it again:
+
+```python
+from ironweaver import Vertex, edge_type, label
+
+rules = Vertex()
+rules.add_nodes(["r1", "r2", "r3"], labels=["Rule"])
+rules.add_edges([("r1", "r2"), ("r2", "r3")], type="uses", attrs={"w": [1.0, 2.0]})
+
+saved = rules.project(weight="w", node_filter=label("Rule"), edge_filter=edge_type("uses"))
+assert saved.is_current(rules) and saved.refresh(rules) is saved    # nothing changed: reused
+
+rules["r1"].edges[0].attr_set("w", 5.0)
+assert not saved.is_current(rules)
+saved = saved.refresh(rules)                                        # built again, same options
+assert saved.distances(["r1"])["r1"]["r3"] == 7.0
+```
+
+You own the projection: nothing is cached behind the scenes. `refresh` never changes `p`, so queries running on it in other threads are safe and its [integer node handles](#integer-node-handles) stay valid; the new projection numbers its nodes afresh.
+
+- `is_current` costs O(1). It compares a counter that rises with every change: nodes, edges, ids, labels, types, attributes and `meta`. It is conservative, so a change to something the projection doesn't use also counts.
+- Only the Vertex the projection was made from can be current, never a `clone()`, a filtered graph or a loaded copy, even with the same contents. `refresh` accepts another Vertex and projects that one.
+- **`set_weights`**: a projection with changed weights is no longer current, and `refresh` discards them and reads the weights from the graph again. To keep your changes, keep the projection, or apply them again after refreshing.
+- **Not noticed**: a list or dict changed in place inside an attribute value (`node.attr["pos"].append(1)`; assign the new value with `attr_set` instead), and variables outside the graph that a callable filter reads. Call `project` again in those cases.
+- A projection holds its structure, weights and ids (see `memory_usage()`) and its filter objects, but doesn't keep the Vertex alive.
+- `Projection.from_arrays` has no Vertex: `is_current` is always False and `refresh` raises `ValueError`.
 
 #### Integer node handles
 

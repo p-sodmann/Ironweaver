@@ -97,6 +97,8 @@ Below is a quick guide to notable functions and where to find them.
   add / remove / retype), `edges_between`,
   `nodes`, `edges`, `neighbors`, `induced_subgraph` (shared by
   filter/expand/shortest paths/traversals; keeps ids, labels, types).
+  `revision` rises with every change: new mutating methods must add to it
+  (`tests/revision.rs`).
   `memory_usage` is O(1): the `heap` counter tracks each node's id, labels
   and adjacency lists, the id index keys and the label sets (and each
   property index its keys and postings). Code that changes those must
@@ -341,9 +343,12 @@ Below is a quick guide to notable functions and where to find them.
   `Vertex.project` is wrapped in `__init__.py` so callable filters receive
   `NodeView` / `EdgeView`. The class is not frozen: queries hold a shared
   borrow (also while the GIL is released), `set_weights` takes it
-  exclusively and raises `RuntimeError` if a query is running; `vertex`
-  (the source Vertex's address) lets `edge_index` refuse other vertices'
-  edges.
+  exclusively and raises `RuntimeError` if a query is running; `Source`
+  (the Vertex's `identity` token, its `revision` and the owned `Spec`) lets
+  `edge_index` refuse other vertices' edges and backs `is_current` /
+  `refresh`. `Vertex::revision` = `Graph::revision` + in-place attribute
+  edits: code that changes an attribute dict without `node_mut` / `edge_mut`
+  must call `Vertex::note_attr_edit` first.
 - **interrupt.rs** – Ctrl+C: `released(py, size, f)` runs GIL-free work on
   rayon's pool under a token while the caller checks signals every 20 ms
   (inline below 20,000 nodes + edges); `polling(py, f)` runs GIL-held
