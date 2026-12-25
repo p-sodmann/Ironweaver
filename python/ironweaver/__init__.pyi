@@ -300,8 +300,12 @@ class Node:
     def traverse(
         self,
         depth: int | None = ...,
-        filter: dict[str, Any] | Callable[[EdgeView], bool] | None = ...,
-        edge_filter: Callable[[EdgeView], bool] | None = ...,
+        filter: dict[str, Any] | Callable[[EdgeView], bool] | Expr | None = ...,
+        edge_filter: Callable[[EdgeView], bool] | Expr | None = ...,
+        *,
+        expand: Expr | None = ...,
+        emit: Expr | None = ...,
+        direction: Literal["out", "in", "both"] | None = ...,
     ) -> Vertex:
         """DFS traversal from this node.
 
@@ -313,11 +317,26 @@ class Node:
             If a dict, only edges whose ``attr`` contains every key/value pair
             are followed (e.g. ``{"type": "broader"}``).
             If a callable, it receives an :class:`EdgeView` and must return True
-            for edges that should be followed. Cannot be combined with edge_filter.
+            for edges that should be followed. An :class:`Expr`, such as
+            ``edge_type("lists")``, is evaluated in Rust without calling Python.
+            Only a dict can be combined with edge_filter.
         edge_filter:
-            Explicit callable edge filter (same semantics as a callable *filter*).
+            Explicit edge filter (same semantics as a callable or Expr *filter*).
+        expand:
+            Expr on nodes: only follow the edges of matching nodes. The start's
+            edges are always followed. None expands every node.
+        emit:
+            Expr on nodes: only list matching nodes (the start too); the search
+            still continues through the others. None lists every node.
+        direction:
+            "out" (default), "in" or "both".
 
-        Returns a new :class:`Vertex` with copies of the reached nodes (and
+        Every node is visited once, at the depth of the path DFS first takes
+        to it. With a *depth* limit, a node first reached by a long path isn't
+        expanded again from a shorter one, so nodes within *depth* edges can
+        be missed; :meth:`bfs` finds them all.
+
+        Returns a new :class:`Vertex` with copies of the listed nodes (and
         the edges between them) whose ``meta["nodelist"]`` contains node IDs
         in DFS visit order. A callable filter must not change the graph
         (that can raise RuntimeError).
@@ -326,22 +345,32 @@ class Node:
     def bfs(
         self,
         depth: int | None = ...,
-        filter: dict[str, Any] | Callable[[EdgeView], bool] | None = ...,
-        edge_filter: Callable[[EdgeView], bool] | None = ...,
+        filter: dict[str, Any] | Callable[[EdgeView], bool] | Expr | None = ...,
+        edge_filter: Callable[[EdgeView], bool] | Expr | None = ...,
+        *,
+        expand: Expr | None = ...,
+        emit: Expr | None = ...,
+        direction: Literal["out", "in", "both"] | None = ...,
     ) -> Vertex:
         """BFS traversal from this node.
 
         Same parameters as :meth:`traverse`. Returns a new :class:`Vertex`
-        with copies of the reached nodes whose ``meta["nodelist"]`` contains
-        node IDs in BFS discovery order.
+        with copies of the listed nodes whose ``meta["nodelist"]`` contains
+        node IDs in BFS discovery order. Every node is visited once, at its
+        shortest distance, so *depth* is exact.
+
+        Example::
+
+            # Follow "lists" edges, report only rules, stop at each rule
+            node.bfs(edge_filter=edge_type("lists"), emit=label("Rule"), expand=~label("Rule"))
         """
         ...
     def bfs_search(
         self,
         target_id: str,
         depth: int | None = ...,
-        filter: dict[str, Any] | Callable[[EdgeView], bool] | None = ...,
-        edge_filter: Callable[[EdgeView], bool] | None = ...,
+        filter: dict[str, Any] | Callable[[EdgeView], bool] | Expr | None = ...,
+        edge_filter: Callable[[EdgeView], bool] | Expr | None = ...,
     ) -> Node | None:
         """Search for *target_id* using BFS. Returns the Node if found, None otherwise.
 

@@ -1,7 +1,7 @@
 // node.rs
 
-use ironweaver_core::traversal;
-use ironweaver_core::{Direction, NodeIx};
+use ironweaver_core::traversal::{self, Visit};
+use ironweaver_core::{Budget, Direction, Expr, NodeIx};
 use pyo3::class::basic::CompareOp;
 use pyo3::exceptions::{PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
@@ -10,9 +10,11 @@ use pyo3::{PyTraverseError, PyVisit};
 use std::hash::{Hash, Hasher};
 
 use crate::data::{node_value, AttrMap, EdgeData, NodeData, PyAttrs, PyGraph, PyObjects};
-use crate::errors::Error;
+use crate::errors::{graph_error, Error};
+use crate::expr::PyExpr;
 use crate::interrupt;
 use crate::vertex::callbacks::{fire_update, value_changed};
+use crate::vertex::query::to_expr;
 use crate::vertex::subgraph::build_subgraph;
 use crate::{Edge, Vertex};
 
@@ -31,6 +33,14 @@ use crate::{Edge, Vertex};
 pub struct Node {
     pub(crate) vertex: Py<Vertex>,
     pub(crate) ix: NodeIx,
+}
+
+/// Options of `bfs` / `traverse` besides the edge filters: which nodes'
+/// edges to follow and which nodes to list (`Expr`s), and the direction.
+struct NodeRules<'a, 'py> {
+    expand: Option<&'a Bound<'py, PyAny>>,
+    emit: Option<&'a Bound<'py, PyAny>>,
+    direction: Option<&'a str>,
 }
 
 fn stale() -> PyErr {
@@ -78,16 +88,29 @@ impl Node {
         depth: Option<usize>,
         filter: Option<AttrMap>,
         edge_filter: Option<Py<PyAny>>,
+        rules: NodeRules<'_, '_>,
         breadth_first: bool,
     ) -> PyResult<Py<Vertex>> {
+        let direction = Direction::parse(rules.direction).map_err(graph_error)?;
+        let expand = rules.expand.map(|e| to_expr(e, "expand")).transpose()?;
+        let emit = rules.emit.map(|e| to_expr(e, "emit")).transpose()?;
         let v = self.vertex.try_borrow(py)?;
-        v.graph.node(self.ix).ok_or_else(stale)?;
+        let g = &v.graph;
+        g.node(self.ix).ok_or_else(stale)?;
         let ok = edge_predicate(py, &self.vertex, &filter, &edge_filter);
-        let order = if breadth_first {
-            interrupt::polling(py, || traversal::bfs(&v.graph, self.ix, depth, ok))??
-        } else {
-            interrupt::polling(py, || traversal::dfs(&v.graph, self.ix, depth, ok))??
+        let matches = |rule: &Option<Expr>, ix| rule.as_ref().map_or(Ok(true), |e| e.matches_node(g, ix));
+        let visit = |ix: NodeIx, _: &ironweaver_core::Node<NodeData>| {
+            // The start is always expanded
+            let expand = ix == self.ix || matches(&expand, ix)?;
+            Ok(Visit { emit: matches(&emit, ix)?, expand })
         };
+        let all = Budget::UNLIMITED;
+        let order = if breadth_first {
+            interrupt::polling(py, || traversal::bfs_visit_limited(g, self.ix, depth, direction, all, ok, visit))??
+        } else {
+            interrupt::polling(py, || traversal::dfs_visit_limited(g, self.ix, depth, direction, all, ok, visit))??
+        }
+        .value;
         let meta = PyDict::new(py);
         let ids: Vec<&str> = order.iter().map(|&n| v.graph.node(n).expect("visited nodes are live").id()).collect();
         meta.set_item("nodelist", ids)?;
@@ -96,7 +119,8 @@ impl Node {
 }
 
 /// Edge filter for traversals: every `filter` pair must equal the edge's
-/// attribute (Python `==`), and `edge_filter(edge)` must return True.
+/// attribute (Python `==`), and `edge_filter` must match (an `Expr`,
+/// evaluated without calling Python) or return True (a callable).
 pub(crate) fn edge_predicate<'a>(
     py: Python<'a>,
     vertex: &'a Py<Vertex>,
@@ -106,7 +130,17 @@ pub(crate) fn edge_predicate<'a>(
     // Interned keys: every lookup then hits the dict's pointer fast path.
     let wanted: Vec<(Bound<'a, PyString>, Bound<'a, PyAny>)> =
         filter.iter().flatten().map(|(k, v)| (PyString::intern(py, k), v.bind(py).clone())).collect();
+    let (expr, edge_filter) = match edge_filter.as_ref().map(|f| f.bind(py).cast::<PyExpr>()) {
+        Some(Ok(expr)) => (Some(expr.get()), &None),
+        _ => (None, edge_filter),
+    };
     move |e, edge| {
+        if let Some(expr) = expr {
+            let v = vertex.bind(py).try_borrow().map_err(PyErr::from)?;
+            if !expr.inner.matches_edge(&v.graph, e)? {
+                return Ok(false);
+            }
+        }
         if !wanted.is_empty() {
             for (key, expected) in &wanted {
                 // "type" is the edge's type field
@@ -377,15 +411,20 @@ impl Node {
 
     /// Depth-first traversal (exposed as `_traverse`, wrapped as `traverse`
     /// in `ironweaver/__init__.py`).
-    #[pyo3(name = "_traverse", signature = (depth=None, filter=None, edge_filter=None))]
+    #[pyo3(name = "_traverse", signature = (depth=None, filter=None, edge_filter=None, *, expand=None, emit=None, direction=None))]
+    #[allow(clippy::too_many_arguments)]
     fn traverse_nodes(
         &self,
         py: Python<'_>,
         depth: Option<usize>,
         filter: Option<AttrMap>,
         edge_filter: Option<Py<PyAny>>,
+        expand: Option<Bound<'_, PyAny>>,
+        emit: Option<Bound<'_, PyAny>>,
+        direction: Option<&str>,
     ) -> PyResult<Py<Vertex>> {
-        self.walk(py, depth, filter, edge_filter, false)
+        let rules = NodeRules { expand: expand.as_ref(), emit: emit.as_ref(), direction };
+        self.walk(py, depth, filter, edge_filter, rules, false)
     }
 
     /// Every path from this node with `min_hops..=max_hops` edges, as `Path`
@@ -426,15 +465,24 @@ impl Node {
     /// Breadth-first traversal of reachable nodes. Returns a new Vertex with
     /// copies of the reached nodes (and the edges between them); the visiting
     /// order is in `meta["nodelist"]`.
-    #[pyo3(signature = (depth=None, filter=None, edge_filter=None))]
+    ///
+    /// `edge_filter` can be an Expr (which edges to follow). `expand` and
+    /// `emit` are Exprs on nodes: whose edges to follow (the start's always)
+    /// and which to list. `direction`: "out" (default), "in" or "both".
+    #[pyo3(signature = (depth=None, filter=None, edge_filter=None, *, expand=None, emit=None, direction=None))]
+    #[allow(clippy::too_many_arguments)]
     fn bfs(
         &self,
         py: Python<'_>,
         depth: Option<usize>,
         filter: Option<AttrMap>,
         edge_filter: Option<Py<PyAny>>,
+        expand: Option<Bound<'_, PyAny>>,
+        emit: Option<Bound<'_, PyAny>>,
+        direction: Option<&str>,
     ) -> PyResult<Py<Vertex>> {
-        self.walk(py, depth, filter, edge_filter, true)
+        let rules = NodeRules { expand: expand.as_ref(), emit: emit.as_ref(), direction };
+        self.walk(py, depth, filter, edge_filter, rules, true)
     }
 
     /// Search for the node `target_id` (bidirectional BFS). Returns the

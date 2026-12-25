@@ -48,6 +48,10 @@ a query layer and database foundations.
 
 ### Added
 
+- `Node.bfs` and `Node.traverse` take `expand` (whose edges to follow), `emit`
+  (which nodes to list) and `direction`. Edge filters, also of `bfs_search`, can
+  be an `Expr`, evaluated in Rust without a Python call per edge (core:
+  `traversal::bfs_visit_limited`, `dfs_visit_limited`).
 - `Vertex.remove_nodes(ids, *, strict=True)` and `Vertex.remove_edges(edges, *,
   strict=True)` remove many nodes or edges in one call, checking the whole
   request first (core: `Graph::remove_nodes`, `Graph::remove_edges`).

@@ -403,61 +403,55 @@ def _wrap_edge_filter(fn):
     return _wrapper
 
 
-def _node_traverse(self, depth=None, filter=None, edge_filter=None):
+def _edge_filters(filter, edge_filter):
+    """Split the ``filter`` / ``edge_filter`` options into a dict filter and an
+    edge predicate (an Expr, or a callable wrapped to receive an EdgeView)."""
+    dict_filter = None
+    if isinstance(filter, Expr) or callable(filter):
+        if edge_filter is not None:
+            raise ValueError("Cannot pass both a callable or Expr 'filter' and 'edge_filter'")
+        edge_filter = filter
+    else:
+        dict_filter = filter
+    if edge_filter is not None and not isinstance(edge_filter, Expr):
+        edge_filter = _wrap_edge_filter(edge_filter)
+    return dict_filter, edge_filter
+
+
+def _node_traverse(self, depth=None, filter=None, edge_filter=None, *,
+                   expand=None, emit=None, direction=None):
     """Traverse reachable nodes via DFS.
 
     Parameters
     ----------
     depth : int, optional
         Maximum traversal depth.
-    filter : dict or callable, optional
+    filter : dict, Expr or callable, optional
         If a dict, only edges whose ``attr`` matches every key/value pair are
-        followed.  If a callable, it receives an :class:`EdgeView` and must
-        return ``True`` for edges that should be followed.
-    edge_filter : callable, optional
-        Explicit callable edge filter (same semantics as a callable *filter*).
-        Cannot be combined with a callable *filter*.
+        followed.  An :class:`Expr` is evaluated in Rust for every edge.  A
+        callable receives an :class:`EdgeView` and must return ``True`` for
+        edges that should be followed.
+    edge_filter : Expr or callable, optional
+        Same as an Expr or callable *filter*; can be combined with a dict
+        *filter*.
+    expand : Expr, optional
+        Only follow the edges of matching nodes (the start's always).
+    emit : Expr, optional
+        Only list matching nodes; the search continues through the others.
+    direction : str, optional
+        ``"out"`` (default), ``"in"`` or ``"both"``.
     """
-    dict_filter = None
-    callable_filter = edge_filter
-
-    if filter is not None:
-        if callable(filter):
-            if edge_filter is not None:
-                raise ValueError("Cannot pass both a callable 'filter' and 'edge_filter'")
-            callable_filter = filter
-        else:
-            dict_filter = filter
-
-    ef = _wrap_edge_filter(callable_filter) if callable_filter is not None else None
-    return self._original_traverse(depth=depth, filter=dict_filter, edge_filter=ef)
+    dict_filter, ef = _edge_filters(filter, edge_filter)
+    return self._original_traverse(depth=depth, filter=dict_filter, edge_filter=ef,
+                                   expand=expand, emit=emit, direction=direction)
 
 
-def _node_bfs(self, depth=None, filter=None, edge_filter=None):
-    """BFS traversal of reachable nodes.
-
-    Parameters
-    ----------
-    depth : int, optional
-        Maximum traversal depth.
-    filter : dict or callable, optional
-        Dict for attribute matching or callable receiving :class:`EdgeView`.
-    edge_filter : callable, optional
-        Explicit callable edge filter.
-    """
-    dict_filter = None
-    callable_filter = edge_filter
-
-    if filter is not None:
-        if callable(filter):
-            if edge_filter is not None:
-                raise ValueError("Cannot pass both a callable 'filter' and 'edge_filter'")
-            callable_filter = filter
-        else:
-            dict_filter = filter
-
-    ef = _wrap_edge_filter(callable_filter) if callable_filter is not None else None
-    return self._original_bfs(depth=depth, filter=dict_filter, edge_filter=ef)
+def _node_bfs(self, depth=None, filter=None, edge_filter=None, *,
+              expand=None, emit=None, direction=None):
+    """BFS traversal of reachable nodes. Same parameters as ``traverse``."""
+    dict_filter, ef = _edge_filters(filter, edge_filter)
+    return self._original_bfs(depth=depth, filter=dict_filter, edge_filter=ef,
+                              expand=expand, emit=emit, direction=direction)
 
 
 def _node_bfs_search(self, target_id, depth=None, filter=None, edge_filter=None):
@@ -469,23 +463,12 @@ def _node_bfs_search(self, target_id, depth=None, filter=None, edge_filter=None)
         ID of the node to find.
     depth : int, optional
         Maximum traversal depth.
-    filter : dict or callable, optional
-        Dict for attribute matching or callable receiving :class:`EdgeView`.
-    edge_filter : callable, optional
-        Explicit callable edge filter.
+    filter : dict, Expr or callable, optional
+        Dict for attribute matching, or an Expr or callable as in ``traverse``.
+    edge_filter : Expr or callable, optional
+        Explicit edge filter.
     """
-    dict_filter = None
-    callable_filter = edge_filter
-
-    if filter is not None:
-        if callable(filter):
-            if edge_filter is not None:
-                raise ValueError("Cannot pass both a callable 'filter' and 'edge_filter'")
-            callable_filter = filter
-        else:
-            dict_filter = filter
-
-    ef = _wrap_edge_filter(callable_filter) if callable_filter is not None else None
+    dict_filter, ef = _edge_filters(filter, edge_filter)
     return self._original_bfs_search(target_id, depth=depth, filter=dict_filter, edge_filter=ef)
 
 

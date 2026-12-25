@@ -96,6 +96,8 @@ r = alice.bfs(filter=lambda e: e.attr("weight", 0) < 3)   # callable gets an Edg
 assert alice.bfs_search("acme", depth=2) == g["acme"]     # Node or None
 ```
 
+`filter` / `edge_filter` also take an `Expr` (`edge_type("knows")`, evaluated in Rust: no Python call per edge). `bfs` / `traverse(depth=None, filter=None, edge_filter=None, *, expand=None, emit=None, direction="out")`: `expand` and `emit` are Exprs on nodes: whose edges to follow (the start's always) and which nodes to list (the search continues through the others). Example: `n.bfs(edge_filter=edge_type("lists"), emit=label("Rule"), expand=~label("Rule"))`. Each node is visited once: `bfs` at its shortest distance; `traverse` on the first path it takes, so with `depth` it can miss nodes that `bfs` finds.
+
 ## Filter and expand (results contain copies of nodes and edges)
 
 ```python

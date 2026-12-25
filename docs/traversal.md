@@ -4,7 +4,7 @@ Ironweaver provides several traversal methods on both `Node` and `Vertex`.
 
 ## Node-level traversal
 
-All node-level methods start from a single node and follow outgoing edges. They return a new `Vertex` with copies of the discovered nodes (and the edges between them) and a `meta["nodelist"]` recording visit order. A callable `filter` may read the graph but must not change it (adding or removing nodes or edges, setting attributes): that can raise `RuntimeError`.
+All node-level methods start from a single node and follow outgoing edges (`bfs` and `traverse` also take `direction="in"` or `"both"`). They return a new `Vertex` with copies of the discovered nodes (and the edges between them) and a `meta["nodelist"]` recording visit order. A callable `filter` may read the graph but must not change it (adding or removing nodes or edges, setting attributes): that can raise `RuntimeError`.
 
 The examples below use this graph:
 
@@ -44,7 +44,7 @@ found = node.bfs_search("target", depth=5)
 
 ### Edge filtering
 
-All three methods accept a `filter` parameter to restrict which edges are followed. The filter can be a **dict** for simple attribute matching or a **callable** (lambda) for more expressive logic.
+All three methods accept a `filter` parameter to restrict which edges are followed. The filter can be a **dict** for simple attribute matching, an **expression** evaluated in Rust, or a **callable** (lambda) for arbitrary logic.
 
 #### Dict filter
 
@@ -52,6 +52,16 @@ Only edges whose `attr` matches **every** key/value pair in the dict are travers
 
 ```python
 result = node.bfs(depth=2, filter={"type": "knows"})
+```
+
+#### Expression filter
+
+An [expression](filtering.md#expressions-evaluated-in-rust) is checked in Rust, without calling Python for every edge, so it is the fastest choice on large graphs:
+
+```python
+from ironweaver import attr, edge_type
+
+result = node.bfs(depth=3, filter=edge_type("knows") & (attr("weight") > 0.5))
 ```
 
 #### Lambda filter
@@ -70,7 +80,39 @@ You can also use the explicit `edge_filter` keyword argument (useful when combin
 result = node.bfs(depth=3, edge_filter=lambda e: e.has_attr("type") and e.type == "knows")
 ```
 
-> **Note:** `filter` accepts either a dict or a callable, but not both. Use `edge_filter` if you need a callable alongside a dict filter.
+> **Note:** `filter` accepts a dict, an expression or a callable. Use `edge_filter` if you need an expression or callable alongside a dict filter.
+
+#### Node rules: `expand` and `emit`
+
+`bfs` and `traverse` keep three decisions apart, each an optional expression:
+
+- `edge_filter` (or `filter`): which **edges** to follow.
+- `expand`: whose edges to follow. Other nodes are still visited, but the search stops there. The start is always expanded.
+- `emit`: which nodes to **list** in the result, the start included. The search continues through the others.
+
+```python
+from ironweaver import Vertex, edge_type, label
+
+book = Vertex()
+book.add_nodes(["index", "chapter"])
+book.add_nodes(["rule1", "rule2", "rule3"], labels=["Rule"])
+book.add_edges([("index", "chapter"), ("chapter", "rule1"), ("rule1", "rule2")], type="lists")
+book.add_edge("index", "rule3", type="not")
+
+lists, rule = edge_type("lists"), label("Rule")
+found = book["index"].bfs(edge_filter=lists, emit=rule)
+assert found.meta["nodelist"] == ["rule1", "rule2"]      # found through "chapter", which isn't listed
+
+found = book["index"].bfs(edge_filter=lists, emit=rule, expand=~rule)
+assert found.meta["nodelist"] == ["rule1"]               # listed, but the search stops there
+```
+
+The result holds the listed nodes and the edges between them.
+
+**Depth and revisits.** Every node is visited at most once, so cycles end and a node reached by several paths is listed once. Nodes that aren't listed count towards `depth` like any other.
+
+- `bfs` visits a node at its shortest distance (along the edges followed and the nodes expanded), so `depth` is exact.
+- `traverse` visits a node at the depth of the path it first takes to it. If that path is long, the node isn't expanded again from a shorter one, so with a `depth` limit `traverse` can miss nodes that `bfs` finds.
 
 #### EdgeView API
 

@@ -19,7 +19,7 @@ use crate::gc_pause::GcPause;
 use crate::interrupt;
 use crate::{Edge, Node, Path};
 
-fn to_expr(value: &Bound<'_, PyAny>, what: &str) -> PyResult<Expr> {
+pub(crate) fn to_expr(value: &Bound<'_, PyAny>, what: &str) -> PyResult<Expr> {
     match value.cast::<PyExpr>() {
         Ok(e) => Ok(e.get().inner.clone()),
         Err(_) => Err(PyTypeError::new_err(format!(
