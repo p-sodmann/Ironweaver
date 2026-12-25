@@ -321,7 +321,7 @@ Below is a quick guide to notable functions and where to find them.
   missing parentheses; nesting capped, `&` / `|` chains flattened).
 - **node.rs** – `Node` handle: getters/setters, `labels` / `add_label` /
   `remove_label` / `has_label`, `_traverse` (wrapped as `traverse` in
-  `__init__.py`), `bfs`, `bfs_search`, `paths`, `attr_get`, `attr_set`,
+  `__init__.py`), `bfs`, `bfs_search`, `paths`, `incident_edges`, `attr_get`, `attr_set`,
   `attr_list_append`; `edge_predicate` (dict / callable edge filters).
 - **edge.rs** – `Edge` handle: `id` (the `EdgeId`), `type`, getters/setters,
   `attr_get`, `attr_set`, `toJSON`.
@@ -377,8 +377,9 @@ Below is a quick guide to notable functions and where to find them.
   callers mutate and reindex first, then fetch callbacks without keeping a
   graph borrow during Python calls).
 - **vertex/query.rs** – `match_pattern` (`Vertex.match`: `where` Exprs,
-  `ids`, results as Node / Edge / list[Edge]) and `node_paths`
-  (`Node.paths`, returns `Path`s).
+  `ids`, results as Node / Edge / list[Edge]), `node_paths`
+  (`Node.paths`, returns `Path`s) and `incident_edges`
+  (`Node.incident_edges`, one hop filtered by edge type).
 
 - **python/ironweaver/lgf_parser.py**
   - `parse_lgf`, `parse_lgf_file`

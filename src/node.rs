@@ -292,6 +292,24 @@ impl Node {
         self.edge_handles(py, true)
     }
 
+    /// The edges at this node (a new list), filtered in Rust: only matching
+    /// edges become `Edge` objects.
+    ///
+    /// `types`: edge type(s) to keep; None (default) keeps every edge, an
+    /// empty list none. Untyped edges are only returned without `types`.
+    /// `direction`: "out" (default), "in" or "both" (outgoing edges first,
+    /// a self-loop once).
+    #[pyo3(signature = (types=None, *, direction=None))]
+    fn incident_edges(
+        &self,
+        py: Python<'_>,
+        types: Option<Bound<'_, PyAny>>,
+        direction: Option<&str>,
+    ) -> PyResult<Vec<Py<Edge>>> {
+        self.read(py, |_| ())?;
+        crate::vertex::query::incident_edges(py, &self.vertex, self.ix, types.as_ref(), direction)
+    }
+
     /// Counts adjacency entries, including parallel edges and self-loops.
     #[pyo3(signature = (incoming=false))]
     fn _degree(&self, py: Python<'_>, incoming: bool) -> PyResult<usize> {
