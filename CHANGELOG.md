@@ -48,6 +48,9 @@ a query layer and database foundations.
 
 ### Added
 
+- `Vertex.ancestors(targets, *, depth=None, types=None, labels=None)` lists, for
+  each target, the ids of the nodes it can be reached from, searching up to 64
+  targets at once (core: `traversal::reach_each`).
 - `Node.incident_edges(types=None, *, direction="out")` returns the edges at a
   node, filtered by type in Rust before any `Edge` object is created.
 - **`to_lgf` / `to_lgf_file`** write a graph as LGF text, the inverse of

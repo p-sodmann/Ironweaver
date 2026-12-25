@@ -163,7 +163,8 @@ Below is a quick guide to notable functions and where to find them.
   Recursive types keep their own depth counters and limits; the JSON
   reader relies on those limits and on rejecting unknown fields.
 - **traversal.rs** – `dfs`, `bfs`, `expand` (multi-source BFS), their
-  `*_limited` variants under a `Budget`, `bidirectional_bfs` (used by the
+  `*_limited` variants under a `Budget`, `reach_each` (one result per seed,
+  64 seeds per search as bit masks), `bidirectional_bfs` (used by the
   `bfs` path method and `Node.bfs_search`; after the frontiers meet it
   picks the canonical path, see below).
 - **pathfinding/** (everything behind `Vertex.shortest_path`)
@@ -357,7 +358,8 @@ Below is a quick guide to notable functions and where to find them.
 - **vertex/manipulation.rs** – `remove_node`, `remove_edge`.
 - **vertex/bulk.rs** – `add_nodes` / `add_edges` (read and check every item
   first, then insert all; attribute columns; GC paused).
-- **vertex/algorithms.rs** – `expand`, `filter`, `random_walks`.
+- **vertex/algorithms.rs** – `expand`, `ancestors`, `filter`,
+  `random_walks`.
 - **vertex/pathfinding.rs** – `shortest_path` (Python options → core
   `PathQuery`, `distances=` table heuristic), `path_methods`, `parse_coords`
   (the `coords` option, shared with `vertex/batch.rs`).

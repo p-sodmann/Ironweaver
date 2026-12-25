@@ -205,6 +205,19 @@ python benchmarks/compare_incident_edges.py
 ```
 
 
+## Reverse dependencies of many targets
+
+`compare_ancestors.py` compares one `Vertex.ancestors` call for 1, 64 and 256
+targets with a call per target, an `expand(direction="in")` per target and a
+Python BFS, on a layered graph whose reverse trees overlap. Each method runs in
+its own process and reports the median time and the growth of peak memory (Unix
+only) as JSON.
+
+```bash
+python benchmarks/compare_ancestors.py
+```
+
+
 ## Tiny graph binary bytes
 
 `compare_binary_bytes.py` measures binary bytes encoding/decoding and atomic file

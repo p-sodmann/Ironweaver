@@ -970,6 +970,35 @@ impl Vertex {
         algorithms::expand(self, py, source_vertex, depth, direction)
     }
 
+    /// For each target, the ids of the nodes it can be reached from (its
+    /// reverse dependencies), as a dict of lists. The targets are searched
+    /// together, so branches they share are not walked once per target.
+    ///
+    /// Args:
+    ///     targets (str or list): Node id(s); duplicates are ignored
+    ///     depth (int, optional): Maximum number of edges. Defaults to None (no limit).
+    ///     types (str or list, optional): Only follow edges of these types.
+    ///     labels (str or list, optional): Only list nodes with one of these labels
+    ///         (the search continues through other nodes).
+    ///
+    /// Returns:
+    ///     dict: target id -> ids, nearest first, then in graph order. A target
+    ///         is never in its own list, but can be in another target's.
+    ///
+    /// Raises:
+    ///     ValueError: If a target doesn't exist
+    #[pyo3(signature = (targets, *, depth=None, types=None, labels=None))]
+    fn ancestors(
+        &self,
+        py: Python<'_>,
+        targets: &Bound<'_, PyAny>,
+        depth: Option<usize>,
+        types: Option<&Bound<'_, PyAny>>,
+        labels: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Py<PyDict>> {
+        algorithms::ancestors(self, py, targets, depth, types, labels)
+    }
+
     /// Create a new vertex containing only the specified nodes and their connecting edges
     ///
     /// Args:

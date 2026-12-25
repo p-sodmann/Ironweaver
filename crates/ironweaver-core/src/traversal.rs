@@ -15,7 +15,7 @@ use std::collections::VecDeque;
 use crate::budget::{Budget, Limited, Meter};
 use crate::graph::{IxMap, IxSet};
 use crate::query::paths::Steps;
-use crate::{Direction, Edge, EdgeIx, Graph, GraphError, NodeIx};
+use crate::{Direction, Edge, EdgeIx, Graph, GraphError, Node, NodeIx};
 
 /// Hash only small searches. Once enough live nodes have been reached, a
 /// slot bitmap avoids hashing every subsequent edge. Its zeroing cost is
@@ -328,6 +328,72 @@ fn expand_metered<N, E, X>(
         }
     }
     Ok(order)
+}
+
+/// For each seed, the nodes within `depth` edges of it (in `direction`),
+/// without the seed itself: like one BFS per seed, but up to 64 seeds are
+/// searched together, so branches they share are walked once as long as the
+/// seeds reach them at the same distance.
+///
+/// The result has one list per entry of `seeds` (repeated seeds repeat the
+/// list, a stale seed has an empty one), ordered by distance and then by
+/// [`NodeIx`], whatever the other seeds are. A seed can be in the lists of
+/// the others. `emit` picks the nodes to list; the search continues through
+/// the others. `edge_ok` may be asked about an edge more than once.
+pub fn reach_each<N, E, X>(
+    g: &Graph<N, E>,
+    seeds: &[NodeIx],
+    depth: Option<usize>,
+    direction: Direction,
+    mut edge_ok: impl FnMut(EdgeIx, &Edge<E>) -> Result<bool, X>,
+    mut emit: impl FnMut(NodeIx, &Node<N>) -> bool,
+) -> Result<Vec<Vec<NodeIx>>, X> {
+    let mut found = vec![Vec::new(); seeds.len()];
+    let both = direction == Direction::Both;
+    let stop = crate::cancel::stop();
+    // Bit i of a node's mask: reached from seed i of the batch
+    let mut seen: IxMap<NodeIx, u64> = IxMap::default();
+    let mut next: IxMap<NodeIx, u64> = IxMap::default();
+    for (seeds, found) in seeds.chunks(64).zip(found.chunks_mut(64)) {
+        seen.clear();
+        for (i, &seed) in seeds.iter().enumerate() {
+            *seen.entry(seed).or_default() |= 1 << i;
+        }
+        let mut frontier: Vec<(NodeIx, u64)> = seen.iter().map(|(&ix, &mask)| (ix, mask)).collect();
+        let mut level = 0;
+        while !frontier.is_empty() && depth.is_none_or(|max| level < max) {
+            level += 1;
+            for &(ix, mask) in &frontier {
+                let mut steps = Steps::new(g, ix, direction);
+                while let Some((e, neighbor)) = steps.next(g, both) {
+                    if stop.poll() {
+                        return Ok(Vec::new());
+                    }
+                    let new = mask & !seen.get(&neighbor).copied().unwrap_or(0);
+                    if new != 0 && edge_ok(e, g.edge_ref(e))? {
+                        *next.entry(neighbor).or_default() |= new;
+                    }
+                }
+            }
+            frontier.clear();
+            frontier.extend(next.drain());
+            frontier.sort_unstable();
+            for &(ix, mask) in &frontier {
+                if stop.poll() {
+                    return Ok(Vec::new());
+                }
+                *seen.entry(ix).or_default() |= mask;
+                if emit(ix, g.node(ix).expect("neighbours are live")) {
+                    let mut rest = mask;
+                    while rest != 0 {
+                        found[rest.trailing_zeros() as usize].push(ix);
+                        rest &= rest - 1;
+                    }
+                }
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// Depth of each node reached by one side of a bidirectional search (0 for

@@ -506,6 +506,14 @@ class Vertex:
     ) -> Vertex:
         """Path in ``result.meta["nodelist"]``, total cost in ``result.meta["cost"]``."""
         ...
+    def ancestors(
+        self,
+        targets: str | list[str],
+        *,
+        depth: int | None = ...,
+        types: str | list[str] | None = ...,
+        labels: str | list[str] | None = ...,
+    ) -> dict[str, list[str]]: ...
     def expand(
         self,
         source_vertex: Vertex,

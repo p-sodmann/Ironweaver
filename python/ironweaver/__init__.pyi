@@ -1338,6 +1338,43 @@ class Vertex:
             path.meta["nodelist"], path.meta["cost"]
         """
         ...
+    def ancestors(
+        self,
+        targets: str | list[str],
+        *,
+        depth: int | None = ...,
+        types: str | list[str] | None = ...,
+        labels: str | list[str] | None = ...,
+    ) -> dict[str, list[str]]:
+        """For each target, the ids of the nodes it can be reached from (its
+        reverse dependencies).
+
+        The targets are searched together in Rust, so branches they share are
+        not walked once per target, and no :class:`Vertex` is built.
+
+        Parameters
+        ----------
+        targets:
+            Node id(s); duplicates are ignored. ValueError if one is missing.
+        depth:
+            Maximum number of edges. None means unlimited.
+        types:
+            Only follow edges of these type(s). None follows every edge, an
+            empty list (or only unknown types) none.
+        labels:
+            Only list nodes with at least one of these label(s). The search
+            continues through other nodes.
+
+        Returns a dict from target id to a list of ids, nearest first, then
+        in graph order. A target is never in its own list (not even on a
+        cycle), but can be in another target's.
+
+        Example::
+
+            graph.ancestors(["X", "Y"], types="uses", labels="Rule")
+            # {"X": ["A", "B", "C"], "Y": ["B", "C"]}
+        """
+        ...
     def expand(
         self,
         source_vertex: Vertex,

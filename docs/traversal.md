@@ -388,6 +388,28 @@ assert vp.shortest_paths([("a", "c")])[0]["nodelist"] == ["a", "c"]
 - A query running in another thread holds the projection: `set_weights` raises `RuntimeError` meanwhile instead of changing weights under it.
 - A weighted projection keeps 4 bytes per edge (8 for `"both"`) to find each edge's entries, and once the reversed adjacency is built 4 more per entry; a weighted Vertex projection also keeps its edges' handles (8 bytes each).
 
+### Reverse dependencies — `vertex.ancestors(targets, ...)`
+
+`ancestors` answers "what depends on each of these?": for every target, the ids of the nodes it can be reached from.
+
+```python
+from ironweaver import Vertex
+
+rules = Vertex()
+rules.add_nodes(["A", "B", "C"], labels=["Rule"])
+rules.add_nodes(["X", "Y"], labels=["Code"])
+rules.add_edges([("A", "X"), ("B", "X"), ("B", "Y"), ("C", "B")], type="uses")
+
+affected = rules.ancestors(["X", "Y"])
+assert affected == {"X": ["A", "B", "C"], "Y": ["B", "C"]}
+assert rules.ancestors("Y", depth=1, types=["uses"], labels="Rule") == {"Y": ["B"]}
+```
+
+- `depth` limits the number of edges (`None`: no limit), `types` the edge types followed.
+- `labels` limits which nodes are listed, not where the search goes: it continues through nodes with other labels.
+- Lists are ordered by distance, then graph order. A target is never in its own list, but it can be in another target's.
+- Targets are searched together (64 at a time), so branches they share are not walked once per target, and no `Vertex` is built.
+
 ### Random walks — `vertex.random_walks(...)`
 
 Generate multiple random walks from a starting node.
