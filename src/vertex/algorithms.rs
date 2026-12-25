@@ -2,14 +2,16 @@
 //
 // Python front ends of the core algorithms that return new graphs or walks.
 
+use ironweaver_core::graph::IxMap;
 use ironweaver_core::random_walks::{plan, WalkOptions};
 use ironweaver_core::traversal;
-use ironweaver_core::Direction;
+use ironweaver_core::{Direction, NodeIx, Symbol};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::{PyDict, PyList, PyString};
 use std::collections::HashSet;
 
+use super::query::one_or_many;
 use super::subgraph::build_subgraph;
 use super::Vertex;
 use crate::data::AttrMap;
@@ -31,6 +33,47 @@ pub fn expand(
     let seeds = vertex.graph.nodes().filter_map(|(_, n)| source.graph.node_ix(n.id()));
     let found = interrupt::polling(py, || traversal::expand(&source.graph, seeds, depth.unwrap_or(1), direction))?;
     build_subgraph(py, source, found, PyDict::new(py).unbind(), false)
+}
+
+/// `Vertex.ancestors`: for each target, the ids of the nodes it can be
+/// reached from. Each id is one Python string, shared by all the lists.
+pub fn ancestors(
+    vertex: &Vertex,
+    py: Python<'_>,
+    targets: &Bound<'_, PyAny>,
+    depth: Option<usize>,
+    types: Option<&Bound<'_, PyAny>>,
+    labels: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyDict>> {
+    let g = &vertex.graph;
+    let targets = by_ids(vertex, one_or_many(targets)?)?;
+    let symbols = |names: Option<&Bound<'_, PyAny>>| -> PyResult<Option<Vec<Symbol>>> {
+        let names = names.map(one_or_many).transpose()?;
+        Ok(names.map(|names| names.iter().filter_map(|name| g.symbol(name)).collect()))
+    };
+    let (types, labels) = (symbols(types)?, symbols(labels)?);
+    let found = interrupt::polling(py, || {
+        traversal::reach_each(
+            g,
+            &targets,
+            depth,
+            Direction::In,
+            |_, edge| Ok::<_, Error>(types.as_ref().is_none_or(|w| edge.edge_type().is_some_and(|t| w.contains(&t)))),
+            |_, node| labels.as_ref().is_none_or(|w| w.iter().any(|&l| node.has_label(l))),
+        )
+    })??;
+
+    let _gc = GcPause::new(py);
+    let mut ids: IxMap<NodeIx, Bound<'_, PyString>> = IxMap::default();
+    let mut id = |ix: NodeIx| {
+        ids.entry(ix).or_insert_with(|| PyString::new(py, g.node(ix).expect("reached nodes are live").id())).clone()
+    };
+    let out = PyDict::new(py);
+    for (target, reached) in targets.into_iter().zip(found) {
+        py.check_signals()?;
+        out.set_item(id(target), PyList::new(py, reached.into_iter().map(&mut id))?)?;
+    }
+    Ok(out.unbind())
 }
 
 /// `Vertex.filter(ids=..., id=..., where=Expr, **attr)`: the selected nodes
@@ -71,7 +114,7 @@ pub fn filter(vertex: &Vertex, py: Python<'_>, kwargs: Option<&Bound<'_, PyDict>
     build_subgraph(py, vertex, keep, vertex.meta.clone_ref(py), true)
 }
 
-fn by_ids(vertex: &Vertex, ids: Vec<String>) -> PyResult<Vec<ironweaver_core::NodeIx>> {
+fn by_ids(vertex: &Vertex, ids: Vec<String>) -> PyResult<Vec<NodeIx>> {
     let mut seen = HashSet::new();
     let mut out = Vec::with_capacity(ids.len());
     for id in ids {

@@ -489,6 +489,7 @@ rows = graph.match("(a:Person)-[k:knows*1..2]->(b)", where=None, ids=None, limit
 edges = node.incident_edges(types=None, *, direction="out") -> list[Edge]   # by edge type, filtered in Rust
 paths = node.paths(min_hops=1, max_hops=None, *, direction="out", types=None, where=None,
                    uniqueness="trail", limit=None) -> list[Path]   # path.nodes, path.edges
+graph.ancestors(targets, *, depth=None, types=None, labels=None) -> {target: [ids it is reachable from]}
 expanded = graph.expand(source: Vertex, depth: int = 1, direction: str = "out") -> Vertex
 filtered = graph.filter(predicate) -> Vertex   # lambda/callable — raises ValueError if no args
 filtered = graph.filter(**filters) -> Vertex    # id, ids, or attribute=value filters

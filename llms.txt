@@ -108,6 +108,8 @@ assert sorted(bigger.keys()) == ["acme", "bob"]
 around = g.filter(id="bob").expand(g, direction="both")   # "out" (default), "in", "both"
 ```
 
+Reverse dependencies per target: `g.ancestors(targets, *, depth=None, types=None, labels=None)` -> `{target id: [ids it can be reached from]}`, nearest first, then graph order. `types` restricts the edges followed; `labels` only which nodes are listed (the search continues through others). A target is never in its own list but can be in another's; `ValueError` if one is missing. Targets are searched together, faster than one search each.
+
 Expressions are evaluated in Rust (no Python call per node), and also work as `project(node_filter=..., edge_filter=...)`:
 
 ```python

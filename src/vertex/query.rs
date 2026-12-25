@@ -31,7 +31,7 @@ fn to_expr(value: &Bound<'_, PyAny>, what: &str) -> PyResult<Expr> {
 }
 
 /// `str` or a list of `str`.
-fn one_or_many(value: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+pub(super) fn one_or_many(value: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     match value.extract::<String>() {
         Ok(s) => Ok(vec![s]),
         Err(_) => value.extract::<Vec<String>>(),
