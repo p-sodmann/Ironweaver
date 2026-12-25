@@ -188,6 +188,7 @@ knows = g.project(edge_filter={"type": "knows"}, direction="both")   # filter; u
 - `"astar"` (shortest_paths only; weighted projection with coords): estimate = `heuristic_scale` (default 1) x `"euclidean"` (default) / `"manhattan"` distance to the target. Same costs as dijkstra if no edge costs less than scale x the distance between its ends (grid, cost >= 1 per tile: `heuristic="manhattan"`); several times faster on grids. Works on `"in"` / `"both"` projections.
 - `neighbors(id, direction="out"|"in")`, `degree(id, direction)`.
 - `ids()`, `node_count()`, `edge_count()`, `weighted`, `direction`, `coord_dim`, `memory_usage()`.
+- `is_current(vertex)` (O(1)) and `refresh(vertex)`: write `p = p.refresh(g)` before querying; returns `p` itself while `g` is unchanged, else a new projection with the same options (`p` never changes). Any change to the graph counts; a clone is never current. `set_weights` makes it not current and `refresh` discards those weights. Not noticed: values mutated in place inside attributes, outside state of callable filters. `from_arrays`: False / ValueError.
 
 ```python
 grid = Vertex()

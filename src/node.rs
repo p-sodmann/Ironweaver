@@ -69,8 +69,13 @@ impl Node {
     /// The node's `attr` dict (created if missing), for changing it without
     /// holding a borrow of the vertex while Python code runs.
     fn attr_dict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
-        if let Some(d) = self.read(py, |n| n.data.attr.unique_now(py).map(|d| d.clone_ref(py)))? {
-            return Ok(d);
+        {
+            let v = self.vertex.try_borrow(py)?;
+            let node = v.graph.node(self.ix).ok_or_else(stale)?;
+            if let Some(d) = node.data.attr.unique_now(py) {
+                v.note_attr_edit();
+                return Ok(d.clone_ref(py));
+            }
         }
         self.write(py, |n| n.data.attr.unique(py).map(|d| d.clone_ref(py)))?
     }

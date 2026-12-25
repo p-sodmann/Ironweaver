@@ -326,6 +326,8 @@ pub struct Graph<N, E> {
     /// Heap bytes of the payloads, once counting is turned on (see
     /// `count_payloads`).
     payloads: Option<Box<Payloads<N, E>>>,
+    /// See [`Graph::revision`].
+    revision: u64,
 }
 
 /// Bookkeeping for payload memory: the sizes of the payloads, kept up to
@@ -434,6 +436,7 @@ impl<N: Clone, E: Clone> Clone for Graph<N, E> {
             indexes: self.indexes.clone(),
             heap: 0,
             payloads: self.payloads.clone(),
+            revision: self.revision,
         };
         // Cloned strings and lists have other capacities
         g.recount();
@@ -513,6 +516,7 @@ impl<N, E> Graph<N, E> {
             indexes: Indexes::default(),
             heap: 0,
             payloads: None,
+            revision: 0,
         }
     }
 
@@ -548,6 +552,7 @@ impl<N, E> Graph<N, E> {
     }
 
     fn insert_node(&mut self, id: String, data: N) -> Result<NodeIx, GraphError> {
+        self.revision += 1;
         self.settle_payloads();
         let (slot, generation) = self
             .nodes
@@ -561,6 +566,18 @@ impl<N, E> Graph<N, E> {
         self.index.insert(id, ix);
         self.indexes.touch(ix);
         Ok(ix)
+    }
+
+    /// A counter that rises with every change to the graph: nodes and edges
+    /// added, removed or renamed, labels and types, the iteration order, and
+    /// payloads handed out mutably (`node_mut`, `edges_mut`, ..., whether or
+    /// not they are then changed). Reading, indexing and calls that change
+    /// nothing leave it alone. While it stays the same, so does everything
+    /// derived from the graph. Compare only revisions of one graph: two
+    /// graphs (a clone included) can have the same one with other contents.
+    /// It is not saved.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Add an edge from `from` to `to` (both must be live), with a new id.
@@ -596,6 +613,7 @@ impl<N, E> Graph<N, E> {
         ty: Option<Symbol>,
         data: E,
     ) -> Result<EdgeIx, GraphError> {
+        self.revision += 1;
         if self.node(from).is_none() || self.node(to).is_none() {
             return Err(GraphError::Stale);
         }
@@ -641,6 +659,7 @@ impl<N, E> Graph<N, E> {
         let sym = ty.map(|t| self.symbols.intern(t));
         let edge = self.edges.get_mut(ix.slot, ix.generation).ok_or(GraphError::Stale)?;
         let old = std::mem::replace(&mut edge.ty, sym);
+        self.revision += u64::from(old != sym);
         self.type_counts.remove(old);
         self.type_counts.add(sym);
         Ok(old.map(|s| self.symbols.name(s).to_owned()))
@@ -681,6 +700,7 @@ impl<N, E> Graph<N, E> {
             Err(at) => {
                 let before = labels.capacity();
                 labels.insert(at, sym);
+                self.revision += 1;
                 let grown = (labels.capacity() - before) * std::mem::size_of::<Symbol>();
                 let set = self.labeled.entry(sym).or_default();
                 let before = label_set_heap(set);
@@ -701,6 +721,7 @@ impl<N, E> Graph<N, E> {
             Err(_) => Ok(false),
             Ok(at) => {
                 labels.remove(at);
+                self.revision += 1;
                 self.unindex_label(sym, ix);
                 Ok(true)
             }
@@ -795,6 +816,7 @@ impl<N, E> Graph<N, E> {
     /// re-check it until they are flushed (see [`Graph::flush_indexes`]).
     pub fn node_mut(&mut self, ix: NodeIx) -> Option<&mut Node<N>> {
         let node = self.nodes.get_mut(ix.slot, ix.generation)?;
+        self.revision += 1;
         self.indexes.touch(ix);
         if let Some(p) = &mut self.payloads {
             p.touch_node(ix, &node.data);
@@ -812,6 +834,7 @@ impl<N, E> Graph<N, E> {
 
     pub fn edge_mut(&mut self, ix: EdgeIx) -> Option<&mut Edge<E>> {
         let edge = self.edges.get_mut(ix.slot, ix.generation)?;
+        self.revision += 1;
         if let Some(p) = &mut self.payloads {
             p.touch_edge(ix, &edge.data);
         }
@@ -841,6 +864,7 @@ impl<N, E> Graph<N, E> {
         if self.index.get(&old) != Some(&ix) {
             return Err(not_indexed());
         }
+        self.revision += 1;
         let (old_key, _) = self.index.remove_entry(&old).ok_or_else(not_indexed)?;
         let key = id.clone();
         self.heap = self.heap + key.capacity() + id.capacity() - old_key.capacity();
@@ -883,6 +907,7 @@ impl<N, E> Graph<N, E> {
     pub(crate) fn try_remove_node(&mut self, ix: NodeIx) -> Result<Option<(String, N)>, GraphError> {
         let Some(node) = self.node(ix) else { return Ok(None) };
         self.check_node(ix, node)?;
+        self.revision += 1;
         self.settle_payloads();
         let node =
             self.nodes.remove(ix.slot, ix.generation).ok_or_else(|| internal("a node just looked up is gone"))?;
@@ -999,6 +1024,7 @@ impl<N, E> Graph<N, E> {
         let (mut out, mut inc) = (Vec::new(), Vec::new());
         for ix in ixs {
             let Some(edge) = self.edges.remove(ix.slot, ix.generation) else { continue };
+            self.revision += 1;
             self.edge_index.remove(edge.id);
             if let Some(p) = &mut self.payloads {
                 p.remove_edge(ix, &edge.data);
@@ -1033,6 +1059,7 @@ impl<N, E> Graph<N, E> {
         if self.node(edge.from).is_none() || self.node(edge.to).is_none() {
             return Err(internal("an edge's endpoint is gone"));
         }
+        self.revision += 1;
         self.settle_payloads();
         let edge =
             self.edges.remove(ix.slot, ix.generation).ok_or_else(|| internal("an edge just looked up is gone"))?;
@@ -1249,6 +1276,7 @@ impl<N, E> Graph<N, E> {
     /// The exact permutation is not a compatibility guarantee. This setting
     /// is copied to clones and induced subgraphs, but is not serialized.
     pub fn set_shuffle_seed(&mut self, seed: Option<u64>) {
+        self.revision += u64::from(self.shuffle_seed != seed);
         self.shuffle_seed = seed;
     }
 
@@ -1284,6 +1312,7 @@ impl<N, E> Graph<N, E> {
     /// Every node, mutably (property indexes re-check them all until
     /// flushed).
     pub fn nodes_mut(&mut self) -> impl Iterator<Item = (NodeIx, &mut Node<N>)> + '_ {
+        self.revision += 1;
         self.indexes.touch_all();
         if let Some(p) = &mut self.payloads {
             p.all_nodes = true;
@@ -1312,6 +1341,7 @@ impl<N, E> Graph<N, E> {
     }
 
     pub fn edges_mut(&mut self) -> impl Iterator<Item = (EdgeIx, &mut Edge<E>)> + '_ {
+        self.revision += 1;
         if let Some(p) = &mut self.payloads {
             p.all_edges = true;
             p.edge_bytes = 0;

@@ -48,6 +48,8 @@ a query layer and database foundations.
 
 ### Added
 
+- `Projection.is_current(vertex)` and `Projection.refresh(vertex)` reuse a saved
+  projection until its source graph changes (core: `Graph::revision`).
 - `Node.bfs` and `Node.traverse` take `expand` (whose edges to follow), `emit`
   (which nodes to list) and `direction`. Edge filters, also of `bfs_search`, can
   be an `Expr`, evaluated in Rust without a Python call per edge (core:

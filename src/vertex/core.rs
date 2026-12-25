@@ -3,6 +3,7 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyTuple};
 use pyo3::{PyTraverseError, PyVisit};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::data::{split_reserved, AttrMap, EdgeData, NodeData, PyAttrs, PyGraph};
 use crate::errors::graph_error;
@@ -34,6 +35,9 @@ pub struct Vertex {
     /// so a later Vertex cannot reuse its identity, even at the same address.
     pub(crate) identity: std::sync::Arc<()>,
     pub graph: PyGraph,
+    /// Attribute dicts changed in place, which the graph can't see (see
+    /// `revision`). Atomic because that takes only a shared borrow.
+    attr_edits: AtomicU64,
     #[pyo3(get, set)]
     pub meta: Py<PyDict>,
     #[pyo3(get, set)]
@@ -47,11 +51,24 @@ pub struct Vertex {
 }
 
 impl Vertex {
+    /// Rises with every change to the graph, attributes included; compare
+    /// it only together with `identity`.
+    pub(crate) fn revision(&self) -> u64 {
+        self.graph.revision() + self.attr_edits.load(Ordering::Relaxed)
+    }
+
+    /// Call before changing a node's or edge's attribute dict in place
+    /// (without `node_mut` / `edge_mut`).
+    pub(crate) fn note_attr_edit(&self) {
+        self.attr_edits.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// A Vertex around `graph` with an empty `meta` and no callbacks.
     pub fn with_graph(py: Python<'_>, graph: PyGraph) -> Self {
         Vertex {
             identity: std::sync::Arc::new(()),
             graph,
+            attr_edits: AtomicU64::new(0),
             meta: PyDict::new(py).into(),
             on_node_add_callbacks: PyList::empty(py).into(),
             on_edge_add_callbacks: PyList::empty(py).into(),

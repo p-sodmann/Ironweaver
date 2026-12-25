@@ -536,7 +536,8 @@ class Projection:
         ...
     def degree(self, id: str, direction: Literal["out", "in"] | None = ...) -> int: ...
     def memory_usage(self) -> int:
-        """Approximate memory used, in bytes."""
+        """Approximate memory used, in bytes (with the ids given as *nodes*,
+        kept for :meth:`refresh`; without filter objects)."""
         ...
     def set_weights(
         self, edges: Buffer | Sequence[int], weights: Buffer | Sequence[float]
@@ -571,6 +572,34 @@ class Projection:
         lists of different lengths, an index outside ``0 .. edge_count() -
         1``, or a negative or NaN weight; RuntimeError if a query is running
         on this projection in another thread meanwhile.
+        """
+        ...
+    def is_current(self, vertex: Vertex) -> bool:
+        """Whether this projection is what projecting *vertex* with the same
+        options would give now. O(1).
+
+        True only if *vertex* is the Vertex it was made from (never for a
+        clone or a loaded copy), nothing in it changed since, and
+        :meth:`set_weights` was not used. Conservative: any change to the
+        graph counts, also to parts the projection leaves out. Not noticed:
+        a list or dict changed in place inside an attribute value, and
+        outside state that a callable filter reads. Always False for
+        :meth:`from_arrays`.
+        """
+        ...
+    def refresh(self, vertex: Vertex) -> Projection:
+        """This projection if it :meth:`is_current`, else a new one of
+        *vertex* with the same options.
+
+        The projection itself never changes, so keep the result::
+
+            p = p.refresh(graph)
+
+        Weights changed with :meth:`set_weights` are discarded: the result
+        equals ``graph.project(...)`` called with the original options.
+        Filters given as callables run again. Raises ValueError for a
+        projection made by :meth:`from_arrays`, and whatever
+        :meth:`Vertex.project` raises (such as for a missing id in *nodes*).
         """
         ...
     def edge_index(self, edge: Edge) -> int:

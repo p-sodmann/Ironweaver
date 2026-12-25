@@ -40,25 +40,19 @@ pub fn project(
     let spec = Spec {
         direction: Direction::parse(direction).map_err(graph_error)?,
         cost: projection::edge_cost(weight, default_weight),
-        nodes,
+        nodes: nodes.map(Into::into),
         node_filter: Filter::parse(py, node_filter, "node_filter")?,
         edge_filter: Filter::parse(py, edge_filter, "edge_filter")?,
         coords,
     };
-    let handle = slf.clone().unbind();
-    let raw = {
-        let vertex = slf.try_borrow()?;
-        projection::collect(py, &vertex, Some(&handle), &spec)?
-    };
-    let identity = slf.try_borrow()?.identity.clone();
-    Ok(Projection { inner: py.detach(|| raw.finish()), vertex: Some(identity) })
+    Projection::build(slf, spec)
 }
 
 /// Validate the shared options (same rules and messages as
 /// `shortest_path`): the projection spec (with the coordinates A* reads,
 /// `["x", "y"]` unless `coords` is given) and the method.
 #[allow(clippy::too_many_arguments)]
-fn options<'py>(
+fn options(
     method: Option<&str>,
     weight: Option<String>,
     default_weight: Option<f64>,
@@ -66,8 +60,8 @@ fn options<'py>(
     direction: Option<&str>,
     query: Query,
     astar: AStarArgs<'_>,
-    coords: Option<&Bound<'py, PyAny>>,
-) -> PyResult<(Spec<'py>, BatchMethod)> {
+    coords: Option<&Bound<'_, PyAny>>,
+) -> PyResult<(Spec, BatchMethod)> {
     let method = resolve_batch_method(method, weight.is_some(), query, astar)?;
     let cost = edge_cost(method.method, weight, default_weight).map_err(graph_error)?;
     check_max_cost(max_cost).map_err(graph_error)?;
@@ -82,7 +76,7 @@ fn options<'py>(
 }
 
 /// Project the whole vertex (sorting with the GIL released).
-fn project_all(vertex: &Vertex, py: Python<'_>, spec: &Spec<'_>) -> PyResult<ironweaver_core::Projection> {
+fn project_all(vertex: &Vertex, py: Python<'_>, spec: &Spec) -> PyResult<ironweaver_core::Projection> {
     let raw = projection::collect(py, vertex, None, spec)?;
     Ok(py.detach(|| raw.finish()))
 }

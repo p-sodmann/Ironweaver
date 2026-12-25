@@ -242,6 +242,18 @@ python benchmarks/compare_traversal_rules.py
 ```
 
 
+## Projection reuse
+
+`compare_projection_reuse.py` measures building a filtered, weighted projection
+of a graph with 50,000 nodes and 250,000 edges, `is_current`, `refresh` of a
+current and a stale one, a batch of queries with and without reuse, and the
+memory a kept projection retains.
+
+```bash
+python benchmarks/compare_projection_reuse.py
+```
+
+
 ## Tiny graph binary bytes
 
 `compare_binary_bytes.py` measures binary bytes encoding/decoding and atomic file
