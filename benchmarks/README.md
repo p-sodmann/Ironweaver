@@ -230,6 +230,18 @@ python benchmarks/compare_batch_removal.py
 ```
 
 
+## Traversal rules
+
+`compare_traversal_rules.py` compares `bfs` / `traverse` with `Expr` rules
+(`edge_filter`, `emit`) with a callable edge filter and a traversal written in
+Python, on a random graph of 20,000 nodes and 100,000 edges. It checks equal
+results and reports median times as JSON.
+
+```bash
+python benchmarks/compare_traversal_rules.py
+```
+
+
 ## Tiny graph binary bytes
 
 `compare_binary_bytes.py` measures binary bytes encoding/decoding and atomic file

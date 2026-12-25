@@ -98,16 +98,24 @@ class Node:
     def traverse(
         self,
         depth: int | None = ...,
-        filter: dict[str, Any] | Callable[[Any], bool] | None = ...,
-        edge_filter: Callable[[Any], bool] | None = ...,
+        filter: dict[str, Any] | Callable[[Any], bool] | Expr | None = ...,
+        edge_filter: Callable[[Any], bool] | Expr | None = ...,
+        *,
+        expand: Expr | None = ...,
+        emit: Expr | None = ...,
+        direction: Literal["out", "in", "both"] | None = ...,
     ) -> Vertex:
         """DFS traversal. filter/edge_filter receive an EdgeView from the Python wrapper."""
         ...
     def bfs(
         self,
         depth: int | None = ...,
-        filter: dict[str, Any] | Callable[[Any], bool] | None = ...,
-        edge_filter: Callable[[Any], bool] | None = ...,
+        filter: dict[str, Any] | Callable[[Any], bool] | Expr | None = ...,
+        edge_filter: Callable[[Any], bool] | Expr | None = ...,
+        *,
+        expand: Expr | None = ...,
+        emit: Expr | None = ...,
+        direction: Literal["out", "in", "both"] | None = ...,
     ) -> Vertex:
         """BFS traversal. filter/edge_filter receive an EdgeView from the Python wrapper."""
         ...
@@ -115,8 +123,8 @@ class Node:
         self,
         target_id: str,
         depth: int | None = ...,
-        filter: dict[str, Any] | Callable[[Any], bool] | None = ...,
-        edge_filter: Callable[[Any], bool] | None = ...,
+        filter: dict[str, Any] | Callable[[Any], bool] | Expr | None = ...,
+        edge_filter: Callable[[Any], bool] | Expr | None = ...,
     ) -> Node | None:
         """BFS search for target_id. Returns the Node if found, None otherwise."""
         ...

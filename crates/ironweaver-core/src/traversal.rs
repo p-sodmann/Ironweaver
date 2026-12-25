@@ -57,6 +57,33 @@ impl Visited {
     }
 }
 
+/// What a traversal does with a node it reaches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Visit {
+    /// List the node in the result.
+    pub emit: bool,
+    /// Follow the node's edges (if the depth allows it).
+    pub expand: bool,
+}
+
+impl Visit {
+    /// List the node and follow its edges.
+    pub const ALL: Visit = Visit { emit: true, expand: true };
+}
+
+/// The rule for a node; a stale start is listed, as if it had no edges.
+fn visit_node<N, E, X>(
+    g: &Graph<N, E>,
+    ix: NodeIx,
+    visit: &mut impl FnMut(NodeIx, &Node<N>) -> Result<Visit, X>,
+) -> Result<Visit, X> {
+    g.node(ix).map_or(Ok(Visit::ALL), |node| visit(ix, node))
+}
+
+fn visit_all<N, X>(_: NodeIx, _: &Node<N>) -> Result<Visit, X> {
+    Ok(Visit::ALL)
+}
+
 /// Depth-first (pre-order) traversal from `start` along outgoing edges for
 /// which `edge_ok` returns true. Returns the nodes in visiting order; `depth`
 /// limits how many edges away from `start` a node may be.
@@ -71,7 +98,7 @@ pub fn dfs<N, E, X>(
     edge_ok: impl FnMut(EdgeIx, &Edge<E>) -> Result<bool, X>,
 ) -> Result<Vec<NodeIx>, X> {
     let mut meter = Meter::new(Budget::UNLIMITED);
-    dfs_metered(g, start, depth, Direction::Out, &mut meter, edge_ok)
+    dfs_metered(g, start, depth, Direction::Out, &mut meter, edge_ok, visit_all)
 }
 
 /// [`dfs`] following edges in `direction`, under a [`Budget`]: nodes whose
@@ -91,7 +118,33 @@ where
     X: From<GraphError>,
 {
     let mut meter = Meter::new(budget);
-    let order = dfs_metered(g, start, depth, direction, &mut meter, edge_ok)?;
+    let order = dfs_metered(g, start, depth, direction, &mut meter, edge_ok, visit_all)?;
+    Ok(meter.finish(order)?)
+}
+
+/// [`dfs_limited`] with a rule per node: `visit` is asked once about every
+/// node reached (`start` included) whether to list it and whether to follow
+/// its edges. A node that isn't listed can still be expanded, and the other
+/// way round. Only listed nodes count as results.
+///
+/// A node is entered once, at the depth of the path the search first takes
+/// to it. With a `depth` limit it is not expanded again when a shorter path
+/// turns up later, so nodes within `depth` edges can be missed; use
+/// [`bfs_visit_limited`] to find them all.
+pub fn dfs_visit_limited<N, E, X>(
+    g: &Graph<N, E>,
+    start: NodeIx,
+    depth: Option<usize>,
+    direction: Direction,
+    budget: Budget,
+    edge_ok: impl FnMut(EdgeIx, &Edge<E>) -> Result<bool, X>,
+    visit: impl FnMut(NodeIx, &Node<N>) -> Result<Visit, X>,
+) -> Result<Limited<Vec<NodeIx>>, X>
+where
+    X: From<GraphError>,
+{
+    let mut meter = Meter::new(budget);
+    let order = dfs_metered(g, start, depth, direction, &mut meter, edge_ok, visit)?;
     Ok(meter.finish(order)?)
 }
 
@@ -102,6 +155,7 @@ fn dfs_metered<N, E, X>(
     direction: Direction,
     meter: &mut Meter,
     mut edge_ok: impl FnMut(EdgeIx, &Edge<E>) -> Result<bool, X>,
+    mut visit: impl FnMut(NodeIx, &Node<N>) -> Result<Visit, X>,
 ) -> Result<Vec<NodeIx>, X> {
     // Frame: (the node's remaining steps, node depth)
     type Frame<'g> = (Steps<'g>, usize);
@@ -113,26 +167,36 @@ fn dfs_metered<N, E, X>(
         direction: Direction,
     }
     /// Visit `ix` (if new); false if the budget stops the walk.
-    fn enter<'g, N, E>(g: &'g Graph<N, E>, w: &mut Walk<'g, '_>, ix: NodeIx, d: usize, depth: Option<usize>) -> bool {
+    fn enter<'g, N, E, X>(
+        g: &'g Graph<N, E>,
+        w: &mut Walk<'g, '_>,
+        ix: NodeIx,
+        d: usize,
+        depth: Option<usize>,
+        visit: &mut impl FnMut(NodeIx, &Node<N>) -> Result<Visit, X>,
+    ) -> Result<bool, X> {
         if w.visited.contains(&ix) {
-            return true;
+            return Ok(true);
         }
-        if !w.meter.produce() {
-            return false;
+        let rule = visit_node(g, ix, visit)?;
+        if rule.emit {
+            if !w.meter.produce() {
+                return Ok(false);
+            }
+            w.order.push(ix);
         }
         w.visited.insert(ix);
-        w.order.push(ix);
-        if depth.is_none_or(|max| d < max) && g.node(ix).is_some() {
+        if rule.expand && depth.is_none_or(|max| d < max) && g.node(ix).is_some() {
             if !w.meter.enter() {
-                return false;
+                return Ok(false);
             }
             w.stack.push((Steps::new(g, ix, w.direction), d));
         }
-        true
+        Ok(true)
     }
 
     let mut w = Walk { order: Vec::new(), visited: Visited::new(g.node_bound()), stack: Vec::new(), meter, direction };
-    if !enter(g, &mut w, start, 0, depth) {
+    if !enter(g, &mut w, start, 0, depth, &mut visit)? {
         return Ok(w.order);
     }
     let both = direction == Direction::Both;
@@ -149,7 +213,7 @@ fn dfs_metered<N, E, X>(
             break;
         }
         let next_depth = frame.1 + 1;
-        if edge_ok(e, g.edge_ref(e))? && !enter(g, &mut w, neighbor, next_depth, depth) {
+        if edge_ok(e, g.edge_ref(e))? && !enter(g, &mut w, neighbor, next_depth, depth, &mut visit)? {
             break;
         }
     }
@@ -166,7 +230,7 @@ pub fn bfs<N, E, X>(
     edge_ok: impl FnMut(EdgeIx, &Edge<E>) -> Result<bool, X>,
 ) -> Result<Vec<NodeIx>, X> {
     let mut meter = Meter::new(Budget::UNLIMITED);
-    bfs_metered(g, start, depth, Direction::Out, &mut meter, edge_ok)
+    bfs_metered(g, start, depth, Direction::Out, &mut meter, edge_ok, visit_all)
 }
 
 /// [`bfs`] following edges in `direction`, under a [`Budget`]: nodes whose
@@ -186,7 +250,27 @@ where
     X: From<GraphError>,
 {
     let mut meter = Meter::new(budget);
-    let order = bfs_metered(g, start, depth, direction, &mut meter, edge_ok)?;
+    let order = bfs_metered(g, start, depth, direction, &mut meter, edge_ok, visit_all)?;
+    Ok(meter.finish(order)?)
+}
+
+/// [`bfs_limited`] with a rule per node, like [`dfs_visit_limited`]. A node
+/// is entered once, at its shortest distance along the edges allowed and
+/// the nodes expanded, so `depth` is exact.
+pub fn bfs_visit_limited<N, E, X>(
+    g: &Graph<N, E>,
+    start: NodeIx,
+    depth: Option<usize>,
+    direction: Direction,
+    budget: Budget,
+    edge_ok: impl FnMut(EdgeIx, &Edge<E>) -> Result<bool, X>,
+    visit: impl FnMut(NodeIx, &Node<N>) -> Result<Visit, X>,
+) -> Result<Limited<Vec<NodeIx>>, X>
+where
+    X: From<GraphError>,
+{
+    let mut meter = Meter::new(budget);
+    let order = bfs_metered(g, start, depth, direction, &mut meter, edge_ok, visit)?;
     Ok(meter.finish(order)?)
 }
 
@@ -197,14 +281,22 @@ fn bfs_metered<N, E, X>(
     direction: Direction,
     meter: &mut Meter,
     mut edge_ok: impl FnMut(EdgeIx, &Edge<E>) -> Result<bool, X>,
+    mut visit: impl FnMut(NodeIx, &Node<N>) -> Result<Visit, X>,
 ) -> Result<Vec<NodeIx>, X> {
-    if !meter.produce() {
-        return Ok(Vec::new());
+    let mut order = Vec::new();
+    let rule = visit_node(g, start, &mut visit)?;
+    if rule.emit {
+        if !meter.produce() {
+            return Ok(order);
+        }
+        order.push(start);
     }
-    let mut order = vec![start];
     let mut visited = Visited::new(g.node_bound());
     visited.insert(start);
-    let mut queue = VecDeque::from([(start, 0usize)]);
+    let mut queue = VecDeque::new();
+    if rule.expand {
+        queue.push_back((start, 0usize));
+    }
 
     let both = direction == Direction::Both;
     let stop = crate::cancel::stop();
@@ -227,12 +319,17 @@ fn bfs_metered<N, E, X>(
                 break 'search;
             }
             if edge_ok(e, g.edge_ref(e))? && !visited.contains(&neighbor) {
-                if !meter.produce() {
-                    break 'search;
+                let rule = visit_node(g, neighbor, &mut visit)?;
+                if rule.emit {
+                    if !meter.produce() {
+                        break 'search;
+                    }
+                    order.push(neighbor);
                 }
                 visited.insert(neighbor);
-                order.push(neighbor);
-                queue.push_back((neighbor, d + 1));
+                if rule.expand {
+                    queue.push_back((neighbor, d + 1));
+                }
             }
         }
     }

@@ -163,7 +163,8 @@ Below is a quick guide to notable functions and where to find them.
   Recursive types keep their own depth counters and limits; the JSON
   reader relies on those limits and on rejecting unknown fields.
 - **traversal.rs** – `dfs`, `bfs`, `expand` (multi-source BFS), their
-  `*_limited` variants under a `Budget`, `reach_each` (one result per seed,
+  `*_limited` variants under a `Budget`, `bfs_visit_limited` /
+  `dfs_visit_limited` (a `Visit` per node: list it, expand it), `reach_each` (one result per seed,
   64 seeds per search as bit masks), `bidirectional_bfs` (used by the
   `bfs` path method and `Node.bfs_search`; after the frontiers meet it
   picks the canonical path, see below).
@@ -323,7 +324,8 @@ Below is a quick guide to notable functions and where to find them.
 - **node.rs** – `Node` handle: getters/setters, `labels` / `add_label` /
   `remove_label` / `has_label`, `_traverse` (wrapped as `traverse` in
   `__init__.py`), `bfs`, `bfs_search`, `paths`, `incident_edges`, `attr_get`, `attr_set`,
-  `attr_list_append`; `edge_predicate` (dict / callable edge filters).
+  `attr_list_append`; `edge_predicate` (dict / Expr / callable edge filters);
+  `NodeRules` (`expand` / `emit` / `direction` of `bfs` and `traverse`).
 - **edge.rs** – `Edge` handle: `id` (the `EdgeId`), `type`, getters/setters,
   `attr_get`, `attr_set`, `toJSON`.
 - **path.rs** – `Path` (nodes and edges of a path; `Node.paths`). **observed_dictionary.rs** – `ObservedDictionary`.

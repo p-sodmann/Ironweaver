@@ -178,6 +178,10 @@ light_edges = graph["node1"].bfs(filter=lambda e: e.attr("weight") < 2.5)
 
 # DFS variant; also accepts a dict shorthand for edge attribute matching
 dfs_result = graph["node1"].traverse(depth=3, filter={"weight": 1.0})
+
+# Expressions run in Rust: which edges to follow, which nodes to list, where to stop
+from ironweaver import attr, label
+rules = graph["node1"].bfs(edge_filter=attr("weight") < 2.5, emit=label("Rule"), expand=~label("Rule"))
 ```
 
 ### BFS Search
@@ -531,7 +535,8 @@ edges = node.edges  # List of outgoing edges (a copy)
 # Traversal — result.meta["nodelist"] contains visit order
 reachable = node.traverse(depth: int = None) -> Vertex   # DFS
 bfs_result = node.bfs(depth: int = None) -> Vertex       # BFS
-# Both accept filter= (dict for attr match, or callable receiving EdgeView)
+# Both accept filter= (dict for attr match, Expr, or callable receiving EdgeView), and keywords
+#   expand=Expr (whose edges to follow), emit=Expr (which nodes to list), direction="out"|"in"|"both"
 
 # Search: returns the Node if found, None otherwise
 found = node.bfs_search(target_id: str, depth: int = None) -> Node | None
