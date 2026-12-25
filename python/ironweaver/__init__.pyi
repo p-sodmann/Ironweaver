@@ -1058,6 +1058,31 @@ class Vertex:
         Raises ValueError if either node does not exist.
         """
         ...
+    def remove_nodes(self, ids: Iterable[str], *, strict: bool = ...) -> int:
+        """Remove many nodes and every edge attached to them.
+
+        Returns the number of nodes removed: duplicate ids count once, and
+        the edges removed with the nodes don't count. All ids are checked
+        first: an unknown one raises KeyError and nothing is removed, or is
+        skipped with ``strict=False``.
+        """
+        ...
+    def remove_edges(
+        self,
+        edges: Iterable[tuple[str, str] | tuple[str, str, dict[str, Any] | None] | list[Any]],
+        *,
+        strict: bool = ...,
+    ) -> int:
+        """Remove many edges; each item is ``(from_id, to_id)`` or
+        ``(from_id, to_id, attr)`` and selects the edges
+        :meth:`remove_edge` would remove.
+
+        Returns the number of edges removed: one selected by several items
+        counts once. An item that matches no edge is not an error. All items
+        are checked first: an unknown node raises ValueError and nothing is
+        removed, or the item is skipped with ``strict=False``.
+        """
+        ...
     def get_node(self, id: str) -> Node:
         """Return the node. Raises KeyError if not found."""
         ...

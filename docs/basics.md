@@ -89,6 +89,25 @@ assert bulk.node_count() == 3 and bulk.project().edge_count() == 4
 - `attrs` gives attributes as columns: `{name: [one value per item]}`. `None` leaves that attribute out for the item. A `"labels"` column (nodes) or `"type"` column (edges) sets the field. Columns avoid creating a Python dict per item, so they are the fastest way to load weights.
 - They return the number of items added. Add-callbacks fire once per item after the whole batch is in.
 
+### Removing
+
+```python
+bulk.remove_edge("n3", "n1", {"type": "back"})   # edges between two nodes, optionally by attributes -> 1
+bulk.remove_node("n3")                           # with its edges; returns a detached copy
+
+bulk.add_nodes(["n4", "n5"])
+bulk.add_edges([("n1", "n4"), ("n1", "n4"), ("n4", "n5")], type="cites")
+assert bulk.remove_edges([("n1", "n4", {"type": "cites"}), ("n1", "n2")]) == 3
+assert bulk.remove_nodes(["n4", "n5"]) == 2
+assert bulk.remove_nodes(["n4", "n2"], strict=False) == 1   # n4 is already gone
+```
+
+`remove_nodes(ids, *, strict=True)` and `remove_edges(edges, *, strict=True)` remove a whole batch in one call, which is much faster than a loop on nodes with many edges:
+- The whole request is checked before anything is removed. An unknown id raises `KeyError` (`remove_nodes`) or `ValueError` (`remove_edges`) and leaves the graph unchanged; with `strict=False` it is skipped. Items of the wrong type always raise.
+- `remove_edges` items are `(from, to)` or `(from, to, attr)` and match like `remove_edge`. An item that matches no edge is not an error.
+- They return how many nodes or edges were removed, each counted once however often it was selected. `remove_nodes` doesn't count the edges removed with the nodes.
+- Removals fire no callbacks.
+
 ### Labels, edge types and edge ids
 
 Nodes carry a set of **labels** and edges a **type**. Both are graph fields:
@@ -157,7 +176,7 @@ g.drop_index("city")
 - `index_stats(name)` gives an index's size in O(1): `entries` (indexed nodes), `distinct_keys`, `memory_bytes` (its share of `memory_usage()`) and `dirty` (nodes whose entries may be stale; 0 after changes made through the graph).
 - Only scalar values are indexed; lists, dicts, None and NaN never match, as in filter expressions.
 - `filter(where=...)` and `match` use indexes on the attributes they compare (equality, ranges, `is_in`), and `match` starts from the pattern node with the fewest candidates.
-- Indexes follow changes made through the graph (`add_node(s)`, `attr_set`, assigning `attr`, `remove_node`). Changing a list or dict *inside* an attribute value in place doesn't count, but such values aren't indexed anyway.
+- Indexes follow changes made through the graph (`add_node(s)`, `attr_set`, assigning `attr`, `remove_node(s)`). Changing a list or dict *inside* an attribute value in place doesn't count, but such values aren't indexed anyway.
 - Indexes are saved with the graph (which attributes are indexed, not the index contents): loading a file rebuilds them.
 
 ### Serialization

@@ -218,6 +218,18 @@ python benchmarks/compare_ancestors.py
 ```
 
 
+## Batch removals
+
+`compare_batch_removal.py` compares `Vertex.remove_nodes` / `remove_edges` with
+loops of `remove_node` / `remove_edge` on a random graph and around a hub with
+20,000 edges each way. Every run removes from a fresh graph, both ways must leave
+the same graph, and median times are reported as JSON.
+
+```bash
+python benchmarks/compare_batch_removal.py
+```
+
+
 ## Tiny graph binary bytes
 
 `compare_binary_bytes.py` measures binary bytes encoding/decoding and atomic file

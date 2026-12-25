@@ -861,6 +861,22 @@ impl<N, E> Graph<N, E> {
         self.try_remove_node(ix).unwrap_or_else(|e| panic!("{e}"))
     }
 
+    /// Remove many nodes and every edge attached to them; returns the ids
+    /// and payloads of the nodes removed, and the edges. Repeated and stale
+    /// handles are skipped. The result is the same as removing the nodes one
+    /// by one, but long edge lists are compacted once for the whole batch.
+    #[allow(clippy::type_complexity)]
+    pub fn remove_nodes(&mut self, ixs: impl IntoIterator<Item = NodeIx>) -> (Vec<(String, N)>, Vec<Edge<E>>) {
+        let ixs: Vec<NodeIx> = ixs.into_iter().collect();
+        let incident: Vec<EdgeIx> = ixs
+            .iter()
+            .filter_map(|&ix| self.node(ix))
+            .flat_map(|node| node.out.iter().chain(&node.inc).copied())
+            .collect();
+        let edges = self.remove_edges(incident);
+        (ixs.into_iter().filter_map(|ix| self.remove_node(ix)).collect(), edges)
+    }
+
     /// [`Graph::remove_node`], with a broken invariant as
     /// [`GraphError::Internal`]. Everything is checked before anything
     /// changes, so on error the graph is unchanged.
@@ -972,6 +988,42 @@ impl<N, E> Graph<N, E> {
     /// reports that as [`GraphError::Internal`] instead.
     pub fn remove_edge(&mut self, ix: EdgeIx) -> Option<Edge<E>> {
         self.try_remove_edge(ix).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Remove many edges; returns those removed. Repeated and stale handles
+    /// are skipped. The result is the same as removing them one by one, but
+    /// long edge lists are compacted once for the whole batch.
+    pub fn remove_edges(&mut self, ixs: impl IntoIterator<Item = EdgeIx>) -> Vec<Edge<E>> {
+        self.settle_payloads();
+        let mut removed = Vec::new();
+        let (mut out, mut inc) = (Vec::new(), Vec::new());
+        for ix in ixs {
+            let Some(edge) = self.edges.remove(ix.slot, ix.generation) else { continue };
+            self.edge_index.remove(edge.id);
+            if let Some(p) = &mut self.payloads {
+                p.remove_edge(ix, &edge.data);
+            }
+            self.type_counts.remove(edge.ty);
+            // Short lists are cheaper to compact right away than to sort
+            if let Some(from) = self.nodes.get_mut(edge.from.slot, edge.from.generation) {
+                if from.out.len() < 64 {
+                    from.out.retain(|&x| x != ix);
+                } else {
+                    out.push((edge.from, ix));
+                }
+            }
+            if let Some(to) = self.nodes.get_mut(edge.to.slot, edge.to.generation) {
+                if to.inc.len() < 64 {
+                    to.inc.retain(|&x| x != ix);
+                } else {
+                    inc.push((edge.to, ix));
+                }
+            }
+            removed.push(edge);
+        }
+        self.detach_removed(&mut out, false);
+        self.detach_removed(&mut inc, true);
+        removed
     }
 
     /// [`Graph::remove_edge`], with a broken invariant as
@@ -1757,13 +1809,19 @@ mod tests {
                 }
                 6 if !live.is_empty() => {
                     let a = pick(&mut rng);
-                    g.remove_node(a).unwrap();
+                    if rng.random_bool(0.2) {
+                        g.remove_nodes([a, pick(&mut rng), a]);
+                    } else {
+                        g.remove_node(a).unwrap();
+                    }
                 }
                 7 if g.edge_count() > 0 => {
                     let edges: Vec<EdgeIx> = g.edges().map(|(e, _)| e).collect();
                     let e = edges[rng.random_range(0..edges.len())];
                     if rng.random_bool(0.3) {
                         g.set_edge_type(e, [None, Some("B"), Some("T1")][rng.random_range(0..3)]).unwrap();
+                    } else if rng.random_bool(0.3) {
+                        g.remove_edges([e, edges[0], e]);
                     } else {
                         g.remove_edge(e).unwrap();
                     }

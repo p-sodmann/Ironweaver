@@ -319,7 +319,13 @@ g.add_node("temp")
 g.add_edge("temp", "alice")
 g.remove_edge("temp", "alice")          # returns the number of edges removed
 g.remove_node("temp")                   # also removes its edges; KeyError if missing
+g.add_nodes(["t1", "t2"])
+g.add_edges([("t1", "t2"), ("t2", "t1")], type="cites")
+assert g.remove_edges([("t1", "t2", {"type": "cites"})]) == 1   # bulk: (from, to) or (from, to, attr)
+assert g.remove_nodes(["t1", "t2"]) == 2                        # bulk; counts nodes, not their edges
 ```
+
+`remove_nodes(ids, *, strict=True)` / `remove_edges(items, *, strict=True)`: the request is checked before anything changes; unknown ids raise (`KeyError` / `ValueError`) or are skipped with `strict=False`. Duplicates count once; an edge item without a match is not an error.
 
 ## Save and load
 

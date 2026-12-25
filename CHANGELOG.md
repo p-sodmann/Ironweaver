@@ -48,6 +48,9 @@ a query layer and database foundations.
 
 ### Added
 
+- `Vertex.remove_nodes(ids, *, strict=True)` and `Vertex.remove_edges(edges, *,
+  strict=True)` remove many nodes or edges in one call, checking the whole
+  request first (core: `Graph::remove_nodes`, `Graph::remove_edges`).
 - `Vertex.ancestors(targets, *, depth=None, types=None, labels=None)` lists, for
   each target, the ids of the nodes it can be reached from, searching up to 64
   targets at once (core: `traversal::reach_each`).
