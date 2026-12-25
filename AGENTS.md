@@ -89,7 +89,7 @@ Below is a quick guide to notable functions and where to find them.
 - **graph.rs** – `Graph<N, E>` (node ids in a `StrMap`: foldhash, seeded
   per process), `Node`, `Edge`, `NodeIx`, `EdgeIx`,
   `EdgeId`, `Symbol` / `Symbols`: `add_node`, `add_edge`, `insert_edge`
-  (explicit id / type), `remove_node`, `remove_edge`, `rename_node`,
+  (explicit id / type), `remove_node(s)`, `remove_edge(s)`, `rename_node`,
   `node_ix`, `edge_ix` (by `EdgeId`; `EdgeIndex`: dense table + sparse
   map), `next_edge_id` / `reserve_edge_ids`, `add_label` / `remove_label` /
   `nodes_with_label` / `labels`, `set_edge_type` / `edge_type_name`,
@@ -355,7 +355,9 @@ Below is a quick guide to notable functions and where to find them.
   `nodes_with_label`, `match`, `has_node`,
   `node_count`, `nodes`, GC support (`__traverse__` / `__clear__`), and thin
   wrappers around the modules below.
-- **vertex/manipulation.rs** – `remove_node`, `remove_edge`.
+- **vertex/manipulation.rs** – `remove_node`, `remove_edge`, `remove_nodes` /
+  `remove_edges` (read and check everything first; removed payloads are
+  dropped after the borrow ends).
 - **vertex/bulk.rs** – `add_nodes` / `add_edges` (read and check every item
   first, then insert all; attribute columns; GC paused).
 - **vertex/algorithms.rs** – `expand`, `ancestors`, `filter`,

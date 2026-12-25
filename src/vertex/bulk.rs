@@ -21,7 +21,12 @@ use crate::{Edge, Node};
 
 /// The parts of one item: a tuple / list of `min..=max` elements, or (for
 /// nodes) a bare id.
-fn parts<'py>(item: &Bound<'py, PyAny>, what: &str, min: usize, max: usize) -> PyResult<Vec<Bound<'py, PyAny>>> {
+pub(super) fn parts<'py>(
+    item: &Bound<'py, PyAny>,
+    what: &str,
+    min: usize,
+    max: usize,
+) -> PyResult<Vec<Bound<'py, PyAny>>> {
     let parts: Vec<Bound<'py, PyAny>> = if let Ok(t) = item.cast::<PyTuple>() {
         t.iter().collect()
     } else if let Ok(l) = item.cast::<PyList>() {
@@ -41,7 +46,7 @@ fn parts<'py>(item: &Bound<'py, PyAny>, what: &str, min: usize, max: usize) -> P
     Ok(parts)
 }
 
-fn attrs<'py>(value: Option<&Bound<'py, PyAny>>) -> PyResult<Option<Bound<'py, PyDict>>> {
+pub(super) fn attrs<'py>(value: Option<&Bound<'py, PyAny>>) -> PyResult<Option<Bound<'py, PyDict>>> {
     match value {
         None => Ok(None),
         Some(v) if v.is_none() => Ok(None),
@@ -104,7 +109,7 @@ impl<'py> Columns<'py> {
     }
 }
 
-fn node_id(value: &Bound<'_, PyAny>) -> PyResult<String> {
+pub(super) fn node_id(value: &Bound<'_, PyAny>) -> PyResult<String> {
     match value.cast::<PyString>() {
         Ok(s) => Ok(s.to_str()?.to_owned()),
         Err(_) => Err(PyTypeError::new_err(format!("node ids must be str, got {}", value.get_type().name()?))),

@@ -1049,6 +1049,40 @@ impl Vertex {
         manipulation::remove_edge(slf, from_id, to_id, attr)
     }
 
+    /// Remove many nodes and all edges attached to them
+    ///
+    /// Args:
+    ///     ids (iterable of str): IDs of the nodes to remove; duplicates count once
+    ///     strict (bool, optional): If False, unknown IDs are skipped. Defaults to True.
+    ///
+    /// Returns:
+    ///     int: The number of nodes removed (the edges removed with them don't count)
+    ///
+    /// Raises:
+    ///     KeyError: If an ID doesn't exist (strict only); nothing is removed then
+    #[pyo3(signature = (ids, *, strict=true))]
+    fn remove_nodes(slf: &Bound<'_, Self>, ids: &Bound<'_, PyAny>, strict: bool) -> PyResult<usize> {
+        manipulation::remove_nodes(slf, ids, strict)
+    }
+
+    /// Remove many edges
+    ///
+    /// Args:
+    ///     edges (iterable): (from_id, to_id) or (from_id, to_id, attr) items, each
+    ///         selecting the edges that remove_edge would remove
+    ///     strict (bool, optional): If False, items with an unknown node are skipped.
+    ///         Defaults to True.
+    ///
+    /// Returns:
+    ///     int: The number of edges removed; one selected more than once counts once
+    ///
+    /// Raises:
+    ///     ValueError: If a node doesn't exist (strict only); nothing is removed then
+    #[pyo3(signature = (edges, *, strict=true))]
+    fn remove_edges(slf: &Bound<'_, Self>, edges: &Bound<'_, PyAny>, strict: bool) -> PyResult<usize> {
+        manipulation::remove_edges(slf, edges, strict)
+    }
+
     /// Remove edges that reference nodes not present in the vertex.
     ///
     /// Kept for compatibility: edges always connect two nodes of their own

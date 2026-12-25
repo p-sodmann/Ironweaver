@@ -435,6 +435,8 @@ edge = graph.add_edge(from_id: str, to_id: str, attr: dict = None) -> Edge
 # Removal (neighbours' edge lists are kept consistent)
 node = graph.remove_node(id: str) -> Node                           # also drops its edges; returns a detached copy
 count = graph.remove_edge(from_id: str, to_id: str, attr: dict = None) -> int
+count = graph.remove_nodes(ids, *, strict=True) -> int                 # bulk; checked first; counts nodes, not their edges
+count = graph.remove_edges(pairs_or_triples, *, strict=True) -> int    # bulk; (from, to) or (from, to, attr)
 
 # Algorithms
 result = graph.shortest_path(source: str, target: str, method: str = None,
